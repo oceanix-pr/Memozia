@@ -4,11 +4,15 @@
 
 <p align="center"><strong>녹음을 전사, 요약, 할 일로 정리하는 로컬 우선 Mac 회의 도우미.</strong></p>
 
-<p align="center"><a href="https://github.com/oceanix-pr/Memozia/releases"><strong>미리보기 다운로드</strong></a> · <a href="#시작하기">시작하기</a> · <a href="docs/articles/README.md">기술 문서</a> · <a href="CONTRIBUTING.md">기여하기</a></p>
-
-<p align="center"><strong>Apple Silicon · macOS 15 이상 · 미리보기</strong><br>MIT 라이선스 소스 코드 · 모델은 별도 다운로드</p>
-
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · 한국어</p>
+
+## 시작하기
+
+1. **미리보기 설치** (Apple Silicon, macOS 15 이상). [Releases](https://github.com/oceanix-pr/Memozia/releases)의 **Assets**에서 이름이 `-arm64.zip`으로 끝나는 파일을 받습니다. 압축을 풀고 `Memozia.app`을 응용 프로그램 폴더로 옮깁니다.
+2. **앱 열기.** 응용 프로그램 폴더에서 Memozia를 열고 개인정보 처리방침에 동의한 뒤, 말소리가 담긴 짧은 녹음 파일(M4A, MP3 또는 WAV)을 창으로 끌어놓습니다.
+3. **첫 전사 확인하기.** 녹음을 선택하고 **전사** 버튼을 누릅니다. 음성 인식 설정을 요청하면 안내에 따릅니다. 완료되면 같은 탭에서 시간 표시와 함께 전사된 내용을 읽을 수 있습니다.
+
+[첫 실행과 설정](#첫-실행과-설정) · [기술 문서](docs/articles/README.md) · [기여하기](CONTRIBUTING.md)
 
 ## 회의 기록에서 다음 작업까지
 
@@ -29,9 +33,9 @@
 
 [MP4 보기 또는 다운로드](docs/assets/demo/memozia-workflow.mp4). 영어 UI의 실제 앱 창을 녹화했습니다. 미리 준비한 가상의 회의 데이터로 조작 흐름을 보여 주며 전사나 모델 추론의 실제 처리 시간을 나타내지 않습니다.
 
-## 시작하기
+## 첫 실행과 설정
 
-1. **설치.** [Releases](https://github.com/oceanix-pr/Memozia/releases)에서 ZIP을 내려받아 압축을 풀고 `Memozia.app`을 응용 프로그램으로 옮깁니다. 현재는 Apple Silicon용 미리보기이며 Apple Developer ID 서명과 공증을 받지 않았습니다. 처음 실행하는 방법은 해당 릴리스 설명을 확인하세요. 앱 설치에 Xcode는 필요하지 않습니다.
+1. **첫 실행.** 미리보기 버전은 임시 서명을 사용하며 Apple의 공증을 받지 않았습니다. macOS가 앱 실행을 차단하면 [Apple 안내](https://support.apple.com/ko-kr/102445)를 확인하세요.
 2. **모델 준비.** 처음 전사할 때 앱 안내에 따라 음성 모델을 준비합니다. 요약과 할 일을 로컬에서 만들려면 실행 중인 [Ollama 또는 LM Studio](docs/articles/local-meeting-notes.md)에 연결합니다. 클라우드 서비스도 설정할 수 있으며 전송되는 내용은 선택한 설정에 따라 달라집니다.
 3. **녹음 또는 가져오기.** 회의를 녹음하거나 음성·동영상을 가져옵니다. 녹음 소스에 맞게 마이크 또는 시스템 오디오 녹음 권한을 허용하세요. 화면 접근 권한은 스크린샷이나 화면 녹화에 사용됩니다.
 4. **검토하고 활용.** 원클릭 처리를 사용하거나 전사, 요약, 할 일 추출을 따로 실행합니다. 결과를 확인하고 편집한 뒤 macOS 미리 알림에 쓸지 결정합니다.

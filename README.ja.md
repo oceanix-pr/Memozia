@@ -4,11 +4,15 @@
 
 <p align="center"><strong>録音を文字起こし、要約、タスクへ。ローカル処理に対応した Mac 用会議アシスタント。</strong></p>
 
-<p align="center"><a href="https://github.com/oceanix-pr/Memozia/releases"><strong>プレビュー版をダウンロード</strong></a> · <a href="#使い始める">使い始める</a> · <a href="docs/articles/README.md">技術記事</a> · <a href="CONTRIBUTING.md">開発に参加</a></p>
-
-<p align="center"><strong>Apple Silicon · macOS 15 以降 · プレビュー版</strong><br>ソースコードは MIT ライセンス · モデルは別途ダウンロード</p>
-
 <p align="center"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · 日本語 · <a href="README.ko.md">한국어</a></p>
+
+## 使い始める
+
+1. **プレビュー版をインストール**（Apple シリコン、macOS 15 以降）　[Releases](https://github.com/oceanix-pr/Memozia/releases) の **Assets** から末尾が `-arm64.zip` のファイルをダウンロードして展開し、`Memozia.app` を「アプリケーション」に移します。
+2. **起動**　「アプリケーション」から Memozia を開き、プライバシーポリシーに同意したら、短い会話の録音（M4A、MP3、WAV）をウインドウにドラッグします。
+3. **文字起こし**　録音を選び、「文字起こし」をクリックします。音声認識の準備を求められたら、画面の案内に従ってください。完了すると、同じタブに時刻付きのテキストが表示されます。
+
+[初回起動と設定](#初回起動と設定) · [技術記事](docs/articles/README.md) · [開発に参加](CONTRIBUTING.md)
 
 ## 会議の記録から次のアクションへ
 
@@ -29,9 +33,9 @@
 
 [MP4 を見る・ダウンロードする](docs/assets/demo/memozia-workflow.mp4)。英語 UI の実際のウインドウを録画しています。事前に用意した架空の会議データを使い、操作の流れを示しています。文字起こしや推論の処理時間を示すものではありません。
 
-## 使い始める
+## 初回起動と設定
 
-1. **インストール。** [Releases](https://github.com/oceanix-pr/Memozia/releases) から ZIP をダウンロードして展開し、`Memozia.app` を「アプリケーション」へ移動します。現在は Apple Silicon 向けプレビュー版で、Apple Developer ID による署名・公証はありません。初回起動の案内は各リリースの説明を確認してください。インストールに Xcode は不要です。
+1. **初回起動。** プレビュー版はアドホック署名で配布しており、Apple の公証は受けていません。macOS で起動がブロックされた場合は、[Apple の案内](https://support.apple.com/ja-jp/102445)を確認してください。
 2. **モデルの準備。** 最初の文字起こしでアプリの案内に従い音声モデルを準備します。ローカルで要約やタスクを作るには、実行中の [Ollama または LM Studio](docs/articles/local-meeting-notes.md) に接続します。クラウドサービスも設定でき、送信される内容は選んだ設定によって変わります。
 3. **録音・読み込み。** 会議を録音するか、音声・動画を読み込みます。録音元に応じてマイクやシステムオーディオ録音を許可してください。画面へのアクセスはスクリーンショットや画面収録のときに必要です。
 4. **確認して活用。** ワンクリック処理を使うか、文字起こし・要約・タスク抽出を個別に行います。結果を確認、編集した後で「リマインダー」への書き込みを選びます。

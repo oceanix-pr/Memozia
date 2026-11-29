@@ -5,18 +5,17 @@
 <p align="center"><strong>A local-first macOS meeting assistant that turns recordings into transcripts, summaries, and action items.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/oceanix-pr/Memozia/releases"><strong>Download the preview</strong></a> ·
-  <a href="#get-started">Get started</a> ·
-  <a href="docs/articles/README.md">How it works</a> ·
-  <a href="CONTRIBUTING.md">Contribute</a>
-</p>
-
-<p align="center"><strong>Apple Silicon · macOS 15+ · Preview</strong><br>MIT-licensed source · Models downloaded separately</p>
-
-<p align="center">
   English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a><br>
   <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a> · <a href="docs/PRODUCT_REFERENCE.md#español">Español</a> · <a href="docs/PRODUCT_REFERENCE.md#français">Français</a>
 </p>
+
+## Get started
+
+1. **Install the preview** (Apple silicon, macOS 15+). Under **Assets** on the [Releases page](https://github.com/oceanix-pr/Memozia/releases), download the file ending in `-arm64.zip`. Unzip it and move `Memozia.app` to Applications.
+2. **Open Memozia.** Launch it from Applications, accept the privacy policy, then drag a short voice recording (M4A, MP3, or WAV) into the window.
+3. **Read your first transcript.** Select the recording, click **Transcribe**, and follow any speech setup prompts. The timestamped text appears in the same tab.
+
+[First launch and setup](#setup-details) · [How it works](docs/articles/README.md) · [Contribute](CONTRIBUTING.md)
 
 ## From a meeting to your next steps
 
@@ -37,9 +36,9 @@ Record your microphone and system audio, or import an existing recording. Review
 
 [Watch or download the MP4](docs/assets/demo/memozia-workflow.mp4). Screenshots and the tour use prepared fictional meeting content. The tour shows app navigation, not real-time transcription or model inference speed.
 
-## Get started
+## Setup details
 
-1. **Install.** Download the ZIP from [Releases](https://github.com/oceanix-pr/Memozia/releases), unzip it, and move `Memozia.app` to Applications. The current preview is for Apple Silicon and is not signed with Apple Developer ID or notarized. Read its release notes for macOS first-open instructions. Installing the app does not require Xcode.
+1. **First launch.** The preview uses ad-hoc signing and ships without Apple notarization. If macOS blocks the first launch, see [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 2. **Prepare speech and summary models.** Follow the in-app component preparation when you first transcribe. For local summaries, connect a running [Ollama or LM Studio service](docs/articles/local-meeting-notes.md). You can also configure a cloud service. The settings you choose determine which content leaves your Mac.
 3. **Record or import.** Start a meeting recording, or use Import to bring in audio or video. On first use, allow the microphone or system audio for your chosen source. Screenshots and screen video use a separate screen permission.
 4. **Review and act.** Use One-Click Processing or work through transcription and summary separately. Review the transcript and summary, then edit the action items. Writing to macOS Reminders requires your confirmation.
