@@ -4,11 +4,15 @@
 
 <p align="center"><strong>支持本地处理的 Mac 会议助手，把录音变成文字、纪要和待办。</strong></p>
 
-<p align="center"><a href="https://github.com/oceanix-pr/Memozia/releases"><strong>下载预览版</strong></a> · <a href="#开始使用">开始使用</a> · <a href="docs/articles/README.md">技术文章</a> · <a href="CONTRIBUTING.md">参与贡献</a></p>
-
-<p align="center"><strong>Apple Silicon · macOS 15+ · 预览版</strong><br>MIT 开源 · 模型按需另行下载</p>
-
 <p align="center"><a href="README.md">English</a> · 简体中文 · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
+
+## 开始使用
+
+1. **安装预览版**（Apple 芯片，macOS 15 或更高版本）。在 [Releases](https://github.com/oceanix-pr/Memozia/releases) 的 **Assets** 中下载以 `-arm64.zip` 结尾的文件，解压后把 `Memozia.app` 移到「应用程序」。
+2. **打开应用。** 从「应用程序」启动 Memozia，同意隐私政策后，把一段简短的人声录音（M4A、MP3 或 WAV）拖进主窗口。
+3. **查看转写。** 选中录音，点击「转写」，按需完成语音组件设置。转写完成后，这一页会显示带时间戳的文字。
+
+[首次打开与设置](#首次打开与设置) · [技术文章](docs/articles/README.md) · [参与贡献](CONTRIBUTING.md)
 
 ## 从会议记录到下一步行动
 
@@ -29,9 +33,9 @@
 
 [查看或下载 MP4](docs/assets/demo/memozia-workflow.mp4)。视频为英语界面的实际窗口录制。截图与视频使用预先准备的虚构会议内容，展示操作流程，不代表转写或模型推理的实际耗时。
 
-## 开始使用
+## 首次打开与设置
 
-1. **安装应用。** 从 [Releases](https://github.com/oceanix-pr/Memozia/releases) 下载 ZIP，解压后把 `Memozia.app` 移到「应用程序」。当前为 Apple Silicon 预览包，未经 Apple Developer ID 签名及公证；首次打开方式以该版本发布说明为准。安装应用不需要 Xcode。
+1. **首次打开。** 预览版采用临时签名，尚未经过 Apple 公证。如果 macOS 阻止打开应用，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/102445)。
 2. **准备模型。** 首次转写时按应用提示准备语音组件。若想在本机生成总结和待办，可连接已运行的 [Ollama 或 LM Studio](docs/articles/local-meeting-notes.md)；也可自行配置云端服务。是否上传内容取决于所选配置。
 3. **录音或导入。** 开始会议录音，或通过「导入」加入音频、视频。按录音来源授予麦克风或系统录音权限；截图和录屏时才需要屏幕权限。
 4. **核对结果。** 使用「一键处理」，或分别进行转写、总结和待办提取。核对并编辑内容后，再决定是否写入 macOS 提醒事项。
