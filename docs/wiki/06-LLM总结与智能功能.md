@@ -110,7 +110,7 @@ Anthropic 官方的 Chat Completions 兼容端点使用 `max_tokens`。Claude 4.
 | `priority` | `priority` 映射 |
 | 写入结果 | 回填 `reminderIdentifier` + `status`（.written/.failed） |
 
-支持默认列表/用户指定列表选择。写入后 `reminderIdentifier` 记录在 TodoDocument，**删除录音时先于删文件夹加载 TodoDocument**，用于清理提醒事项中的残留（防止数据库删了、提醒事项还在）。
+支持默认列表/用户指定列表选择。写入后 `reminderIdentifier` 记录在 TodoDocument，供去重、编辑及显式删除待办时同步使用。删除来源录音或快捷笔记时，保留已导出到系统「提醒事项」的关联任务；导出等待期间删除来源条目，也保留系统已提交的提醒事项。
 
 ## 4. RemindersURLDiagnostic — 提醒事项 URL 诊断
 

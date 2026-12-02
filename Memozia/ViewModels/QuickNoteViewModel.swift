@@ -920,9 +920,10 @@ final class QuickNoteViewModel: EntryTodoEditing {
         cancelSummary(noteID: note.id)
         cancelTodoExtraction(noteID: note.id)
         cancelTitle(noteID: note.id)
-        // 必须在删除文件夹之前加载待办文档，否则无法清理已写入提醒事项的条目
-        let todoDocument: TodoDocument?
-        do { todoDocument = note.folderName.isEmpty ? nil : try TodoDocument.read(from: note.folderURL) }
+        // 删文件夹前校验待办侧数据；已导出的系统提醒事项独立保留。
+        do {
+            if !note.folderName.isEmpty { _ = try TodoDocument.read(from: note.folderURL) }
+        }
         catch { showErrorMessage(String(localized: "条目文件缺失或无法读取。")); return }
         // P3-9: 先删除磁盘文件——若失败则保留数据库记录，防止下次 syncFromDisk 数据复活
         do {
@@ -935,7 +936,6 @@ final class QuickNoteViewModel: EntryTodoEditing {
             showErrorMessage(String(localized: "快捷笔记文件夹删除失败：\(error.localizedDescription)。数据库记录已保留以防止数据复活，请手动删除文件夹后重试。"))
             return
         }
-        // 删除已写入的提醒事项
         context.delete(note)
         do {
             try context.save()
@@ -945,7 +945,6 @@ final class QuickNoteViewModel: EntryTodoEditing {
         if selectedQuickNote?.id == note.id {
             selectedQuickNote = nil
         }
-        deleteLinkedReminders(in: todoDocument?.items ?? [])
     }
 
     // MARK: - 私有方法

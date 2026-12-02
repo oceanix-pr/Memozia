@@ -189,7 +189,8 @@ extension EntryTodoEditing {
         } catch { writeError(error) }
     }
 
-    func deleteLinkedReminders(in items: [TodoItem], using service: any TodoReminderExporting = RemindersService.shared) {
+    // 仅供显式删除待办及导出回滚使用；删除录音或笔记不能调用。
+    private func deleteLinkedReminders(in items: [TodoItem], using service: any TodoReminderExporting = RemindersService.shared) {
         var failed = false
         for id in Set(items.compactMap(\.reminderIdentifier)) {
             if !service.deleteReminder(identifier: id) { failed = true }
@@ -217,6 +218,8 @@ extension EntryTodoEditing {
                 return
             }
             let result = await service.writeReminders(items: original.items, to: defaultListID)
+            // 导出等待期间可能已删除整个条目。保留系统已提交的提醒，不因本地回执无处保存而回滚。
+            guard FileManager.default.fileExists(atPath: target.folder.path) else { return }
             let receipts = zip(original.items, result.updatedItems).filter { $0 != $1 }
             let created = receipts.compactMap { before, after in
                 after.status == .exported && after.reminderIdentifier != before.reminderIdentifier ? after : nil

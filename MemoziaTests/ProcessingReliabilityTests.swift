@@ -85,6 +85,7 @@ struct ProcessingReliabilityTests {
         func writeReminders(items: [TodoItem], to list: String) async -> (updatedItems: [TodoItem], success: Int, failed: Int) {
             do { try duringExport() } catch { Issue.record(error) }
             let saved = items.map { item in
+                if item.status == .exported, item.reminderIdentifier != nil { return item }
                 var item = item
                 item.reminderIdentifier = "test-" + item.id
                 item.status = .exported
@@ -120,6 +121,58 @@ struct ProcessingReliabilityTests {
         #expect(saved.items[0].reminderIdentifier == "test-" + first.id && saved.items[0].status == .failed)
         #expect(service.removed == ["test-" + second.id])
         #expect(try TodoDocument.read(from: b.folderURL) == other)
+    }
+
+    // 与 worker 用例一样，仅在单独运行本 suite 时覆盖进程内存储根。
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MEMOZIA_VERIFY_RECOVERY"] == "1"
+                   && ProcessInfo.processInfo.environment["MEMOZIA_EPHEMERAL_TEST_ENCRYPTION"] == "1"),
+          arguments: [false, true])
+    func deletingEntriesDuringReminderExportPreservesCommittedTasks(isQuickNote: Bool) async throws {
+        let root = try directory()
+        AudioRecording.setRuntimeStorageOverride(root)
+        defer {
+            AudioRecording.setRuntimeStorageOverride(nil)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let container = StartupModelContainerFactory.makeTransient()
+        let context = ModelContext(container)
+        let folderName = try #require(AudioRecording.createUniqueFolder(from: Date()))
+        let folder = AudioRecording.resolveFolderURL(forFolderName: folderName)
+        let exported = TodoItem(title: "Already exported", reminderIdentifier: "existing-reminder", status: .exported)
+        let pending = TodoItem(title: "Export in progress")
+        try TodoDocument(source: "manual", model: "test", items: [exported, pending]).save(to: folder)
+        let service = ReminderExport()
+
+        func export(_ vm: some EntryTodoEditing, entry: some TodoEntry) async throws {
+            vm.loadTodoDocument(for: entry)
+            for _ in 0..<300 where !vm.todoEditor.ready { try await Task.sleep(for: .milliseconds(2)) }
+            #expect(vm.currentTodoDocument(for: entry)?.items == [exported, pending])
+            await vm.writeTodosToReminders(for: entry, defaultListID: "", using: service)
+            #expect(service.removed.isEmpty, "删除来源条目应保留已导出和本次提交的系统提醒事项")
+            #expect(!FileManager.default.fileExists(atPath: folder.path), "保存导出回执不能重建已删除的文件夹")
+        }
+
+        if isQuickNote {
+            let note = QuickNote(title: "test", folderName: folderName)
+            context.insert(note)
+            try context.save()
+            let vm = QuickNoteViewModel()
+            vm.selectedQuickNote = note
+            service.duringExport = { vm.deleteQuickNote(note, context: context) }
+            try await export(vm, entry: note)
+            #expect(try context.fetchCount(FetchDescriptor<QuickNote>()) == 0)
+            #expect(vm.selectedQuickNote == nil && !vm.showError)
+        } else {
+            let recording = AudioRecording(fileName: "test", fileExtension: "wav", storedFileName: "audio.wav", folderName: folderName)
+            context.insert(recording)
+            try context.save()
+            let vm = RecordingViewModel()
+            vm.selectedRecording = recording
+            service.duringExport = { vm.deleteRecording(recording, context: context) }
+            try await export(vm, entry: recording)
+            #expect(try context.fetchCount(FetchDescriptor<AudioRecording>()) == 0)
+            #expect(vm.selectedRecording == nil && !vm.showError)
+        }
     }
 
     @Test func thumbnailsTrackAtomicReplacementAndRequestedPixels() async throws {

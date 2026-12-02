@@ -2716,15 +2716,19 @@ final class RecordingViewModel: EntryTodoEditing {
 
     // MARK: - 删除
 
-    /// 删除录音：同时删除数据库记录和磁盘上的录音文件
+    /// 删除录音：同时删除数据库记录和磁盘上的录音文件，保留已导出的系统提醒事项。
     /// - Parameters:
     ///   - recording: 要删除的录音
     ///   - context: SwiftData 上下文
     ///   - deleteFile: 是否同时删除磁盘文件，默认为 true
     func deleteRecording(_ recording: AudioRecording, context: ModelContext, deleteFile: Bool = true) {
         guard !rejectWriteIfReadOnly(.deleteEntry) else { return }
-        let todoDocument: TodoDocument?
-        do { todoDocument = deleteFile && !recording.folderName.isEmpty ? try TodoDocument.read(from: recording.folderURL) : nil }
+        // 删文件夹前校验待办侧数据；已导出的系统提醒事项独立保留。
+        do {
+            if deleteFile && !recording.folderName.isEmpty {
+                _ = try TodoDocument.read(from: recording.folderURL)
+            }
+        }
         catch { showErrorMessage(String(localized: "条目文件缺失或无法读取。")); return }
         // 按条目 id 取消该条目上正在跑的总结/待办/标题：无论是否当前展示条目，
         // 都要停掉它会继续落盘到「即将删除文件夹」的任务
@@ -2767,7 +2771,6 @@ final class RecordingViewModel: EntryTodoEditing {
         } catch {
             showErrorMessage(String(localized: "删除失败：\(UserFacingError.summary(for: error))"))
         }
-        deleteLinkedReminders(in: todoDocument?.items ?? [])
         if selectedRecording?.id == recording.id {
             selectedRecording = nil
         }
