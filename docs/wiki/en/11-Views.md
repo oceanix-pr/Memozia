@@ -130,6 +130,8 @@ A searchable sidebar routes to grouped forms. Search covers settings and command
 
 Standard mode maps online/in-person meetings to capture sources and hides track/device/mute policies. Summaries have one automatic action; model/template choice, advanced editing, and task structure remain Pro features. Existing visual notes remain readable in Standard, while new analysis, reanalysis, and original-video cleanup are unavailable. Standard uses single selection and hides bulk/hide/title-refinement actions; Pro restores them.
 
+Transcription language, Chinese script, and summary language are shared by Standard and Pro in **Settings → Speech-to-Text → Language Settings**. Detail pages and the one-click preview do not offer per-entry language controls. New jobs snapshot these global choices; queued jobs keep their saved choices. Archived `languages.json` files no longer override processing settings.
+
 ## 10. MarkdownView
 
 UI and PDF share `TranscriptMarkdownBuilder.parseBlocks`/`TranscriptBlock`. Supported blocks include H1–H6 and Setext headings, soft/hard breaks, nested/task lists, backtick/tilde fences, nested quotes, rules, and pipe tables. A table requires a matching separator row; outer pipes are optional. Preserve empty cells, escaped pipes, and alignment; pad short rows and ignore cells beyond the header width.

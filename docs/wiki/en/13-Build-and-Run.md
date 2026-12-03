@@ -70,7 +70,7 @@ SwiftPM produces both configuration-directory and app-embedded copies. Xcode Run
 
 UI text lives in `Localizable.xcstrings`; supported regions come from actual resources and `knownRegions`. Keep placeholder types consistent across languages. Inspect current icon source/Assets references before generating sizes rather than assuming an old `icon.png` path.
 
-The app icon comes from `Memozia/Resources/AppIcon.icon`. The main-window start view and Settings reuse `NSApplication.shared.applicationIconImage`, so the running app supplies its system-rendered icon. Xcode generates fallback icons for older systems.
+The canonical app icon is [`icon.png`](../../../icon.png). The `AppIcon.appiconset` sizes preserve its full canvas, transparent margins, corners, and shadow. The same-named Icon Composer resource has been removed. The main-window start view and Settings reuse `NSApplication.shared.applicationIconImage`. Regenerate the project after asset changes and compare the built `AppIcon.icns` with the original. Strip identifying image metadata without changing pixels.
 
 ## 5. Validation boundaries
 
@@ -107,6 +107,6 @@ The independent update feed, public key, package verification, and distribution 
 
 ## 8. CI evidence and publication
 
-The current [CI workflow](../../../.github/workflows/ci.yml) attempts to upload `UI-*.xcresult` after UI checks. A raw result bundle can contain screenshots, desktop recordings, accessibility text, and local paths. Review the environment and report contents before triggering an upload. To restrict disclosure, keep tests running while retaining raw reports on the runner and publishing only step outcomes.
+The current [CI workflow](../../../.github/workflows/ci.yml) runs UI checks and publishes only step outcomes. Raw logs, screenshots, desktop recordings, and `UI-*.xcresult` stay on the runner. Review future workflow, cache, and artifact changes before pushing so they cannot disclose user content or local paths.
 
 Check the exact outgoing files, commits, tags, release text, and signed artifacts before any push or upload. Review earlier outgoing commits too. A later deletion leaves the earlier bytes in history. Use synthetic examples for demonstrations and keep user data, API keys, private signing material, local configuration, and diagnostics outside GitHub uploads. Unresolved privacy findings stop publication.

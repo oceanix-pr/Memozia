@@ -632,10 +632,7 @@ struct RootView: View {
         .sheet(item: $oneClickPreview) { payload in
             OneClickPreviewView(
                 entryTitle: payload.item.title,
-                inputs: payload.inputs,
-                languageOptionsURL: payload.item.languageOptionsURL,
-                transcription: settingsVM.makeSTTConfig(experience: experienceStore.current),
-                readOnly: isTransientMode
+                inputs: payload.inputs
             ) { plan in
                 enqueueOneClick(payload, plan: plan)
             }
@@ -2210,42 +2207,42 @@ private extension RootView {
                 steps: [transcriptionStep(recording)])
     }
 
-    func entrySteps(for languageOptionsURL: URL) -> EntryProcessingSteps {
+    func entrySteps() -> EntryProcessingSteps {
         EntryProcessingSteps(context: modelContext, container: modelContext.container, recordings: viewModel,
                              notes: quickNoteVM, experience: experienceStore.current, persistence: viewModel.persistence,
-                             languages: Result { try EntryLanguageOptions.load(from: languageOptionsURL) })
+                             outputLanguage: settingsVM.summaryLanguage)
     }
 
     func transcriptionStep(_ recording: AudioRecording) -> TaskCenter.Step {
-        entrySteps(for: recording.languageOptionsURL).transcription(recording.id, config: STTConfigSnapshot(config: settingsVM.makeSTTConfig(experience: experienceStore.current)))
+        entrySteps().transcription(recording.id, config: STTConfigSnapshot(config: settingsVM.makeSTTConfig(experience: experienceStore.current)))
     }
 
     func summaryStep(_ recording: AudioRecording, config: LLMConfig, asMeeting: Bool?) -> TaskCenter.Step {
-        entrySteps(for: recording.languageOptionsURL).processing(.recording(recording.id), .summary(asMeeting: asMeeting), approved: config)
+        entrySteps().processing(.recording(recording.id), .summary(asMeeting: asMeeting), approved: config)
     }
 
     func summaryStep(_ note: QuickNote, config: LLMConfig) -> TaskCenter.Step {
-        entrySteps(for: note.languageOptionsURL).processing(.note(note.id), .summary(asMeeting: nil), approved: config)
+        entrySteps().processing(.note(note.id), .summary(asMeeting: nil), approved: config)
     }
 
     func visualStep(_ recording: AudioRecording, config: LLMConfig) -> TaskCenter.Step {
-        entrySteps(for: recording.languageOptionsURL).processing(.recording(recording.id), .visual, approved: config)
+        entrySteps().processing(.recording(recording.id), .visual, approved: config)
     }
 
     func todoStep(_ recording: AudioRecording, config: LLMConfig) -> TaskCenter.Step {
-        entrySteps(for: recording.languageOptionsURL).processing(.recording(recording.id), .todos, approved: config)
+        entrySteps().processing(.recording(recording.id), .todos, approved: config)
     }
 
     func todoStep(_ note: QuickNote, config: LLMConfig) -> TaskCenter.Step {
-        entrySteps(for: note.languageOptionsURL).processing(.note(note.id), .todos, approved: config)
+        entrySteps().processing(.note(note.id), .todos, approved: config)
     }
 
     func titleStep(_ recording: AudioRecording, config: LLMConfig) -> TaskCenter.Step {
-        entrySteps(for: recording.languageOptionsURL).processing(.recording(recording.id), .title, approved: config)
+        entrySteps().processing(.recording(recording.id), .title, approved: config)
     }
 
     func titleStep(_ note: QuickNote, config: LLMConfig) -> TaskCenter.Step {
-        entrySteps(for: note.languageOptionsURL).processing(.note(note.id), .title, approved: config)
+        entrySteps().processing(.note(note.id), .title, approved: config)
     }
 }
 

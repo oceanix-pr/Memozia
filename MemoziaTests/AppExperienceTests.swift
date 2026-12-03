@@ -120,13 +120,13 @@ struct AppExperienceTests {
         #expect(resolved.mode == .local)
         #expect(resolved.modelPath == WhisperModelFolder.defaultPath)
         #expect(resolved.apiKey.isEmpty)
-        #expect(resolved.language == WhisperLanguage.auto.rawValue)
+        #expect(resolved.language == saved.language)
         #expect(resolved.enableSpeakerDiarization)
         #expect(!resolved.enableVoiceprintRecognition)
         #expect(!resolved.enableDictionaryCorrection)
     }
 
-    @Test("普通模式在系统支持时默认使用系统语音识别并跟随系统语言")
+    @Test("普通模式使用系统语音识别并保留设置的语言和字形")
     func standardSTTPrefersSystemTranscriptionWhenSupported() {
         let saved = STTConfig(
             mode: .cloud,
@@ -143,8 +143,8 @@ struct AppExperienceTests {
             systemTranscriptionSupported: true
         )
         #expect(resolved.mode == .system)
-        // 空语言 = 跟随系统语言：系统语音识别没有自动语种检测，也不给普通模式语言选择入口
-        #expect(resolved.language.isEmpty)
+        #expect(resolved.language == saved.language)
+        #expect(resolved.script == saved.script)
         #expect(resolved.apiKey.isEmpty)
         #expect(resolved.enableSpeakerDiarization)
         #expect(!resolved.enableVoiceprintRecognition)

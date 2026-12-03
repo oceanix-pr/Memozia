@@ -68,15 +68,13 @@ struct RecordingListView: View {
         let titleDate: Date
         let items: [ListItem]
 
-        struct ID: Hashable { let month: String; let items: [String] }
-        let id: ID
+        var id: String { key }
+    }
 
-        init(key: String, titleDate: Date, items: [ListItem]) {
-            self.key = key
-            self.titleDate = titleDate
-            self.items = items
-            id = ID(month: key, items: items.map(\.id))
-        }
+    /// 原生列表的结构身份。只有条目增删、重排或过滤改变时重建；
+    /// 标题、处理状态和待办数量更新不重建，避免打断编辑。
+    private var listContentIdentity: [[String]] {
+        filteredGroups.map { [$0.key] + $0.items.map(\.id) }
     }
 
     /// 月份分组 key 格式化器（yyyy-MM，字符串倒序即时间倒序）
@@ -275,7 +273,10 @@ struct RecordingListView: View {
             List(selection: effectiveSelection) {
                 listContent
             }
-            // MonthGroup 的身份包含组内顺序，仅变动的 DisclosureGroup 需要重建。
+            // macOS List 在 DisclosureGroup 内增删行时可能保留旧行画面，
+            // 仅重建月份分组仍会叠影，需要按有序成员身份重建原生列表。
+            // 搜索、选择及月份折叠状态均由 List 外持有。
+            .id(listContentIdentity)
             .listStyle(.sidebar)
             .accessibilityLabel("录音与笔记")
             .contextMenu(forSelectionType: ListItem.self) { items in

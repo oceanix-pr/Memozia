@@ -256,7 +256,7 @@ struct ProcessingReliabilityTests {
             previousVM = vm
             previousContext = context
             let factory = EntryProcessingSteps(context: context, container: container, recordings: vm, notes: nil,
-                                               experience: .standard, persistence: .readWrite, languages: .success(EntryLanguageOptions()))
+                                               experience: .standard, persistence: .readWrite, outputLanguage: "")
             let step = factory.processing(.recording(UUID()), .summary(asMeeting: nil), approved: .builtInQwen)
             _ = center.enqueue(TaskCenter.Job(folderName: "absent", title: "", steps: [step], isDurable: true))
         }
@@ -310,10 +310,11 @@ struct ProcessingReliabilityTests {
         #expect(try await index.search("changed", in: container, includeHidden: false).hits[r.folderName]?.seconds == 42)
     }
 
-    @Test func nativeSidebarKeepsTheListAndSelectionWhenAMonthChanges() async throws {
+    @Test func nativeSidebarRefreshesRowsAndPreservesSelectionWhenAMonthChanges() async throws {
         let container = StartupModelContainerFactory.makeTransient()
         let first = QuickNote(title: "First", folderName: UUID().uuidString)
         let second = QuickNote(title: "Second", folderName: UUID().uuidString)
+        first.createdAt = second.createdAt.addingTimeInterval(-60)
         let earlier = QuickNote(title: "Earlier", folderName: UUID().uuidString)
         earlier.createdAt = try #require(Calendar.current.date(byAdding: .month, value: -1, to: Date()))
         for note in [first, second, earlier] { container.mainContext.insert(note) }
@@ -345,11 +346,11 @@ struct ProcessingReliabilityTests {
             try #require(list.numberOfRows == expected)
             return list
         }
-        let original = try await rows(3)
+        _ = try await rows(3)
         host.rootView = view([first, second, earlier])
-        #expect(try await rows(4) === original)
+        #expect(try await rows(4).selectedRowIndexes == IndexSet(integer: 2))
         host.rootView = view([first, earlier])
-        #expect(try await rows(3) === original)
+        #expect(try await rows(3).selectedRowIndexes == IndexSet(integer: 1))
         #expect(selected == [.quickNote(first)])
     }
 

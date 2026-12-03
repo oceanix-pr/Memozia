@@ -216,12 +216,6 @@ struct RecordingDetailView: View {
                 Divider()
             }
 
-            if selectedTab != .visual {
-                EntryLanguagePicker(fileURL: recording.languageOptionsURL,
-                                    transcription: selectedTab == .transcript ? settingsVM.makeSTTConfig(experience: experience) : nil,
-                                    readOnly: isReadOnly)
-                    .id(recording.id)
-            }
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

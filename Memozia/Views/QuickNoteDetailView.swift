@@ -55,9 +55,6 @@ struct QuickNoteDetailView: View {
         VStack(spacing: 0) {
             // 标题栏
             headerBar
-            EntryLanguagePicker(fileURL: quickNote.languageOptionsURL, readOnly: isReadOnly)
-                .id(quickNote.id)
-
             Divider()
 
             // 内容区域

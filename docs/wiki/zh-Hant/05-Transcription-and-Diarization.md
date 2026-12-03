@@ -213,7 +213,7 @@ Memozia --calibrate-diarization <音频路径> [阈值|centroid[:阈值]|refine]
 
 原始碼：[ChineseConverterService.swift](../../../Memozia/Services/ChineseConverterService.swift)
 
-普通話與粵語是不同的識別語言。每條錄音可另選保留原文、轉簡體或轉繁體。轉換在說話人分離之後、詞典糾正之前執行。舊的 `zh` 與 `zh-Yue` 保留原有預設字形，後者向 Whisper 傳 `yue`，向系統語音識別請求 `yue-HK`。
+普通話與粵語是不同的識別語言。在「設定 → 語音轉寫 → 語言設定」統一選擇保留原文、轉簡體或轉繁體；新任務保存發起時的選擇。轉換在說話人分離之後、詞典糾正之前執行。舊的 `zh` 與 `zh-Yue` 保留原有預設字形，後者向 Whisper 傳 `yue`，向系統語音識別請求 `yue-HK`。
 
 ## 7. TranscriptDictionaryService — 詞典糾正
 

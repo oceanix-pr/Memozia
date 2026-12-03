@@ -43,6 +43,8 @@ final class SettingsViewModel {
     var whisperLanguage: String = WhisperLanguage.zh.rawValue  // 默认简体中文
 
     var whisperScript: TranscriptScript?
+    /// 空值跟随原文；所有条目的新处理任务共用该设置。
+    var summaryLanguage = ""
 
     // 说话人分离（sherpa-onnx CPU 推理）
     /// 转写后是否自动区分不同说话人
@@ -176,6 +178,7 @@ final class SettingsViewModel {
         self.whisperBaseURL = defaults.string(forKey: Keys.whisperBaseURL) ?? "https://api.openai.com/v1"
         whisperScript = defaults.string(forKey: Keys.whisperScript).flatMap(TranscriptScript.init(rawValue:))
         self.whisperLanguage = defaults.string(forKey: Keys.whisperLanguage) ?? WhisperLanguage.zh.rawValue
+        summaryLanguage = ContentLanguages.savedOutputLanguage(in: defaults)
 
         // 说话人分离（开关默认开启；未下载模型时自动跳过不影响转写）
         self.enableSpeakerDiarization = defaults.object(forKey: Keys.enableSpeakerDiarization) as? Bool ?? true
@@ -246,6 +249,7 @@ final class SettingsViewModel {
         defaults.set(whisperBaseURL, forKey: Keys.whisperBaseURL)
         defaults.set(whisperLanguage, forKey: Keys.whisperLanguage)
         defaults.set(whisperScript?.rawValue, forKey: Keys.whisperScript)
+        defaults.set(summaryLanguage, forKey: ContentLanguages.outputLanguageDefaultsKey)
 
         // 说话人分离
         defaults.set(enableSpeakerDiarization, forKey: Keys.enableSpeakerDiarization)

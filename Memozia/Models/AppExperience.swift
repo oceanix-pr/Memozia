@@ -148,9 +148,9 @@ enum EffectiveSettingsResolver {
             modelPath: standardModelPath,
             apiKey: "",
             baseURL: "https://api.openai.com/v1",
-            // 系统语音识别按 locale 识别，空值即「跟随系统语言」；
-            // 回退 WhisperKit 时同为空值，语义为自动检测语种。
-            language: "",
+            // 语言和中文字形统一来自设置页，两种体验模式使用同一份选择。
+            language: saved.language,
+            script: saved.script,
             enableSpeakerDiarization: true,
             diarizationModelPath: saved.diarizationModelPath,
             enableVoiceprintRecognition: false,

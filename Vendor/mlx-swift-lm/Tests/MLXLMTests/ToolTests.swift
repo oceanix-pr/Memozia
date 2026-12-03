@@ -42,7 +42,7 @@ struct ToolTests {
             <tool_call>
             <|im_start|>mcp_filo_7bb95d18__read_file>
             <parameter=path>
-            /Users/alessiopollero/dev/Lampo/Lampo/Lampo.docc/Lampo.md
+            /workspace/project/docs/guide.md
             </parameter>
             </mcp:parameter>
             </mcp:tool>

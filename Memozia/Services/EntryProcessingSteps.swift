@@ -59,7 +59,7 @@ struct EntryProcessingSteps {
     weak var notes: QuickNoteViewModel?
     let experience: AppExperience
     let persistence: PersistenceGuard
-    let languages: Result<EntryLanguageOptions, any Error>
+    let outputLanguage: String
 
     private final class ActiveStep {
         var cancel: ((StepOutcome) -> Void)?
@@ -108,7 +108,7 @@ struct EntryProcessingSteps {
                 failure.code = .unknown
                 return .failed
             }
-            let stt = try languages.get().applying(to: restored)
+            let stt = restored
             let whisper = WhisperLocalService.shared
             if stt.mode == .local, !whisper.isModelLoadedFor(path: stt.modelPath) {
                 do { try await whisper.loadModel(fromPath: stt.modelPath) }
@@ -133,7 +133,7 @@ struct EntryProcessingSteps {
         let approval = LLMTaskApproval(config: approved)
         return step(operation.kind) { context, failure, active in
             let config = try approval.resolve(in: context)
-            let output = try languages.get().output
+            let output = outputLanguage
             switch target {
             case .recording(let id):
                 guard let r = try recording(id, in: context) else { failure.code = .inputFileMissing; return .failed }

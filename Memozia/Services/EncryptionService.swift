@@ -73,7 +73,7 @@ enum EncryptionService {
 
         #if DEBUG
         // 显式隔离的测试进程不访问用户 Keychain；Release 不编译此分支。
-        if AppRuntime.isRunningTests,
+        if AppRuntime.isRunningTests || AppRuntime.isIsolatedInterfaceTest,
            ProcessInfo.processInfo.environment["MEMOZIA_EPHEMERAL_TEST_ENCRYPTION"] == "1" {
             let key = SymmetricKey(size: .bits256)
             keyBox.key = key
@@ -117,7 +117,7 @@ enum EncryptionService {
         if let cached = keyBox.legacyKey { return cached }
 
         #if DEBUG
-        if AppRuntime.isRunningTests,
+        if AppRuntime.isRunningTests || AppRuntime.isIsolatedInterfaceTest,
            ProcessInfo.processInfo.environment["MEMOZIA_EPHEMERAL_TEST_ENCRYPTION"] == "1" {
             return nil
         }
@@ -145,7 +145,7 @@ enum EncryptionService {
         if let cached = keyBox.previousKey { return cached }
 
         #if DEBUG
-        if AppRuntime.isRunningTests,
+        if AppRuntime.isRunningTests || AppRuntime.isIsolatedInterfaceTest,
            ProcessInfo.processInfo.environment["MEMOZIA_EPHEMERAL_TEST_ENCRYPTION"] == "1" {
             return nil
         }

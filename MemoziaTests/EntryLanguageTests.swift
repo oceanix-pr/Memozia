@@ -4,7 +4,48 @@ import Testing
 
 @MainActor
 struct EntryLanguageTests {
-    @Test func perEntryChoicesPersistIndependentlyAndKeepCorruptData() throws {
+    @Test func globalLanguagesPersistForBothModesAndJobsKeepTheirSnapshot() throws {
+        let suite = "LanguageSettings-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let keyStore = WhisperAPIKeyStore(read: { .absent }, write: { _ in }, remove: {})
+        let settings = SettingsViewModel(defaults: defaults, apiKeyStore: keyStore)
+        #expect(settings.summaryLanguage.isEmpty)
+        settings.whisperLanguage = WhisperLanguage.zhYue.rawValue
+        settings.whisperScript = .traditional
+        settings.summaryLanguage = "de"
+        settings.saveSettings()
+
+        let restored = SettingsViewModel(defaults: defaults, apiKeyStore: keyStore)
+        #expect(restored.summaryLanguage == "de")
+        #expect(ContentLanguages.savedOutputLanguage(in: defaults) == "de")
+        for mode in [AppExperience.standard, .pro] {
+            let config = restored.makeSTTConfig(experience: mode)
+            #expect(config.language == WhisperLanguage.zhYue.rawValue)
+            #expect(config.effectiveScript == .traditional)
+        }
+        let queued = BackgroundTaskEntry(kind: .summary, folderName: "20261203120000",
+                                        sttSnapshot: STTConfigSnapshot(config: restored.makeSTTConfig()),
+                                        outputLanguage: restored.summaryLanguage)
+        restored.whisperLanguage = "en"
+        restored.whisperScript = .original
+        restored.summaryLanguage = "ja"
+        restored.saveSettings()
+        #expect(ContentLanguages.savedOutputLanguage(in: defaults) == "ja")
+        #expect(queued.outputLanguage == "de")
+        #expect(try queued.sttSnapshot?.restore(for: .worker).language == WhisperLanguage.zhYue.rawValue)
+        #expect(try queued.sttSnapshot?.restore(for: .worker).effectiveScript == .traditional)
+    }
+
+    @Test func unsupportedGlobalOutputLanguageFallsBackToSource() throws {
+        let suite = "LanguageSettings-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("unsupported", forKey: ContentLanguages.outputLanguageDefaultsKey)
+        #expect(ContentLanguages.savedOutputLanguage(in: defaults).isEmpty)
+    }
+
+    @Test func archivedEntryChoicesRemainReadableAndKeepCorruptData() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

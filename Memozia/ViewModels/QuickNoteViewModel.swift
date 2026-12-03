@@ -259,7 +259,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
         let folderName = note.folderName
         let snapshot: LLMConfigSnapshot
         do {
-            let language = try outputLanguage ?? EntryLanguageOptions.load(from: note.languageOptionsURL).output
+            let language = outputLanguage ?? ContentLanguages.savedOutputLanguage()
             snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: language)
         }
         catch {
@@ -643,6 +643,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
     /// - Returns: 任务结果强类型化：`.succeeded` 仅当本次确实拆出待办并已落盘
     @discardableResult
     func extractTodos(from note: QuickNote, llmConfig: LLMConfig, context: ModelContext, outputLanguage: String? = nil) -> Task<StepOutcome, Never> {
+        let outputLanguage = outputLanguage ?? ContentLanguages.savedOutputLanguage()
         guard !rejectWriteIfReadOnly(.startProcessing) else { return Task { .cancelled } }
         let noteID = note.id
         // 只取消「同一笔记」的上一次拆解
@@ -668,7 +669,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
 
             do {
                 let previous = try TodoDocument.read(from: note.folderURL)
-                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage ?? EntryLanguageOptions.load(from: note.languageOptionsURL).output)
+                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
                 let onProgress: @Sendable (TodoExtractionService.Progress) -> Void = { [weak self] progress in
                     Task { @MainActor in
                         guard let self, self.todoExtractionExecutions[noteID] == executionToken else { return }
@@ -809,6 +810,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
     /// - Returns: 任务结果强类型化：`.succeeded` 仅当生成了非空标题并已落库
     @discardableResult
     func polishNoteTitle(_ note: QuickNote, llmConfig: LLMConfig, context: ModelContext, outputLanguage: String? = nil) -> Task<StepOutcome, Never> {
+        let outputLanguage = outputLanguage ?? ContentLanguages.savedOutputLanguage()
         guard !rejectWriteIfReadOnly(.startProcessing) else { return Task { .cancelled } }
         let noteID = note.id
         // 只取消「同一笔记」的上一次标题润色
@@ -825,7 +827,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
                 }
             }
             do {
-                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage ?? EntryLanguageOptions.load(from: note.languageOptionsURL).output)
+                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
                 var sources: [String] = []
                 let text = note.combinedTextForExtraction
                 if !text.isEmpty { sources.append(text) }

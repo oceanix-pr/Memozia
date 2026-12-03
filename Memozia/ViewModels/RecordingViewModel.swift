@@ -948,7 +948,7 @@ final class RecordingViewModel: EntryTodoEditing {
         let folderName = recording.folderName
         let snapshot: LLMConfigSnapshot
         do {
-            let language = try outputLanguage ?? EntryLanguageOptions.load(from: recording.languageOptionsURL).output
+            let language = outputLanguage ?? ContentLanguages.savedOutputLanguage()
             snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: language)
         }
         catch {
@@ -1276,6 +1276,7 @@ final class RecordingViewModel: EntryTodoEditing {
         autoResumeAttempt: Int = 0,
         outputLanguage: String? = nil
     ) -> Task<StepOutcome, Never> {
+        let outputLanguage = outputLanguage ?? ContentLanguages.savedOutputLanguage()
         guard !rejectWriteIfReadOnly(.startProcessing) else { return Task { .failed } }
         let piiEnabled = EffectiveSettingsResolver.piiScrubEnabled(
             savedValue: UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true,
@@ -1319,7 +1320,7 @@ final class RecordingViewModel: EntryTodoEditing {
             }
 
             do {
-                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage ?? EntryLanguageOptions.load(from: recording.languageOptionsURL).output)
+                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
                 let framesDirectoryURL = recording.framesDirectoryURL
                 let frames = try await VideoUnderstandingService.loadOrExtractFrames(
                     videoURL: videoURL,
@@ -1606,6 +1607,7 @@ final class RecordingViewModel: EntryTodoEditing {
     /// - Returns: 任务结果强类型化：`.succeeded` 仅当生成了非空标题并已落库
     @discardableResult
     func polishRecordingTitle(_ recording: AudioRecording, llmConfig: LLMConfig, context: ModelContext, outputLanguage: String? = nil) -> Task<StepOutcome, Never> {
+        let outputLanguage = outputLanguage ?? ContentLanguages.savedOutputLanguage()
         let recordingID = recording.id
         // 只取消「同一条目」的上一次标题润色
         titleTasks[recordingID]?.cancel()
@@ -1622,7 +1624,7 @@ final class RecordingViewModel: EntryTodoEditing {
                 }
             }
             do {
-                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage ?? EntryLanguageOptions.load(from: recording.languageOptionsURL).output)
+                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
                 var sources: [String] = []
                 let summary = recording.decryptedSummary
                 if !summary.isEmpty { sources.append(summary) }
@@ -2786,6 +2788,7 @@ final class RecordingViewModel: EntryTodoEditing {
     /// - Returns: 任务结果强类型化：`.succeeded` 仅当本次确实拆出待办并已落盘
     @discardableResult
     func extractTodos(from recording: AudioRecording, llmConfig: LLMConfig, outputLanguage: String? = nil) -> Task<StepOutcome, Never> {
+        let outputLanguage = outputLanguage ?? ContentLanguages.savedOutputLanguage()
         let recordingID = recording.id
         // 只取消「同一条目」的上一次拆解
         todoExtractionTasks[recordingID]?.cancel()
@@ -2817,7 +2820,7 @@ final class RecordingViewModel: EntryTodoEditing {
 
             do {
                 let previous = try TodoDocument.read(from: recording.folderURL)
-                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage ?? EntryLanguageOptions.load(from: recording.languageOptionsURL).output)
+                let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
                 // 端点信任与模型类型解耦；待办文档返回后逐字段还原。
                 let savedPIIValue = UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true
                 let piiEnabled = EffectiveSettingsResolver.piiScrubEnabled(

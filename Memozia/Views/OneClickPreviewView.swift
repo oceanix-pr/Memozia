@@ -161,9 +161,6 @@ struct OneClickPreviewView: View {
     let entryTitle: String
     /// 基础输入（不含「重新转写」开关）
     let inputs: OneClickPlan.Inputs
-    let languageOptionsURL: URL
-    let transcription: STTConfig
-    let readOnly: Bool
     /// 确认回调：传入用户确认后的最终计划
     let onConfirm: (OneClickPlan) -> Void
 
@@ -207,12 +204,6 @@ struct OneClickPreviewView: View {
                         cloudScopeRow(scope)
                     }
 
-                    if plan.runItems.contains(where: { $0.kind == .transcription }) {
-                        EntryLanguagePicker(fileURL: languageOptionsURL, transcription: transcription, readOnly: readOnly)
-                    }
-                    if plan.runItems.contains(where: { $0.kind == .summary || $0.kind == .todoExtraction || $0.kind == .visualAnalysis }) {
-                        EntryLanguagePicker(fileURL: languageOptionsURL, readOnly: readOnly)
-                    }
                     stepList(title: "将执行", items: plan.runItems, isRun: true)
                     if !plan.skipItems.isEmpty {
                         stepList(title: "将跳过", items: plan.skipItems, isRun: false)

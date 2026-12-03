@@ -73,7 +73,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Mem
 `Scripts/fill_empty_l10n.py` 用於補齊 `Localizable.xcstrings` 的空條目：靜態解析各 `add_*l10n*.py` 的 `add(源文, [20 语言])` 取值（**不執行**它們，部分指令碼無 `__main__` 守衛、匯入即寫檔案），只寫當前缺少譯文的鍵與缺失的 zh-Hans 源文條目，已有譯文一律不覆蓋；寫入前校驗佔位符種類/數量與源文一致，並列出仍未覆蓋的鍵。
 使用者文案位於 `Localizable.xcstrings`；語言列表由 `knownRegions` 和實際資源決定。修改佔位符需核對各語言型別。
 圖示尺寸生成前核查當前源圖路徑及 Assets 引用，不依賴舊文件中的 `icon.png` 假設。
-應用圖示使用 `Memozia/Resources/AppIcon.icon` 的原生 Icon Composer 資源。主介面空狀態和設定頁透過 `NSApplication.shared.applicationIconImage` 複用系統渲染後的應用圖示，包含統一的圓角、折角和陰影。排查圖示時同時檢查 Icon Composer 渲染和實際應用的系統圖示，不能只檢查 PNG 或 `.icns`。資源更新需同步 `AppIcon.icon/Assets/Artwork.png`，並由 Xcode 生成舊系統回退圖示。參見 [Apple 文件](https://developer.apple.com/documentation/xcode/creating-your-app-icon-using-icon-composer)。
+應用圖示的唯一原圖是 [`icon.png`](../../../icon.png)。`AppIcon.appiconset` 的各尺寸保留完整畫布、透明留白、圓角與陰影；同名 Icon Composer 資源已移除。主介面空狀態與設定頁透過 `NSApplication.shared.applicationIconImage` 複用應用圖示。資源變更後重新產生工程，並核對建置後的 `AppIcon.icns`；清除可識別的圖片附加資訊時保留像素不變。
 
 ## 5. 測試覆蓋與驗證邊界
 
@@ -123,7 +123,7 @@ TEST_RUNNER_MEMOZIA_VERIFY_ARCHITECTURE=1 TEST_RUNNER_MEMOZIA_EPHEMERAL_TEST_ENC
 
 ## 8. GitHub 安全檢查
 
-當前 [CI 工作流](../../../.github/workflows/ci.yml) 會在介面測試後嘗試上傳 `UI-*.xcresult`。報告可能包含截圖、桌面錄屏、輔助功能介面文字及本機路徑。推送前應核對執行環境與報告內容，避免真實使用者資料進入自動上傳。需要限制外發時，可保留測試執行，將原始日誌和報告留在執行機，僅公開步驟結果。
+當前 [CI 工作流](../../../.github/workflows/ci.yml) 執行介面測試，但只公開步驟結果；原始日誌、截圖、桌面錄屏與 `UI-*.xcresult` 保留在執行機。推送前仍須檢查後續新增的日誌、快取或附件上傳，避免帶出使用者內容及本機路徑。
 
 [安全掃描工作流](../../../.github/workflows/codeql.yml) 在預設分支推送、PR、每週定時及手動觸發時執行：CodeQL 分析 Python 與 GitHub Actions；Swift/Objective-C 原始碼由 mobsfscan 進行安全模式檢查，結果以 SARIF 釋出到倉庫的 **Security and quality → Code scanning**。mobsfscan 是固定提交的 LGPL-3.0 開源 CI 工具，其依賴由上游鎖檔案安裝，不隨應用分發，不增加安裝包體積；規則檢查不能等同於編譯跟蹤或完整資料流分析。解析不完整的檔案會在執行摘要、註解和 SARIF 中標明覆蓋缺口；執行錯誤會讓任務失敗。
 

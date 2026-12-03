@@ -699,6 +699,33 @@ struct SettingsView: View {
         }
     }
 
+    private var languageSettingsSection: some View {
+        Section("语言设置") {
+            let systemMode = settingsVM.makeSTTConfig(experience: experienceStore.current).mode == .system
+            Picker("转写语言", selection: $settingsVM.whisperLanguage) {
+                ForEach(WhisperLanguage.allCases) { language in
+                    Text(language == .auto && systemMode ? String(localized: "跟随系统") : language.displayName)
+                        .tag(language.rawValue)
+                }
+            }
+            .accessibilityIdentifier("settings.spokenLanguage")
+            if settingsVM.whisperLanguage == WhisperLanguage.zh.rawValue || settingsVM.whisperLanguage == WhisperLanguage.zhYue.rawValue {
+                Picker("中文字形", selection: Binding(
+                    get: { settingsVM.makeSTTConfig(experience: experienceStore.current).effectiveScript },
+                    set: { settingsVM.whisperScript = $0 }
+                )) {
+                    ForEach(TranscriptScript.allCases, id: \.self) { Text($0.name).tag($0) }
+                }
+                .accessibilityIdentifier("settings.transcriptScript")
+            }
+            Picker("纪要语言", selection: $settingsVM.summaryLanguage) {
+                Text("跟随原文").tag("")
+                ForEach(ContentLanguages.choices, id: \.code) { Text($0.nativeName).tag($0.code) }
+            }
+            .accessibilityIdentifier("settings.summaryLanguage")
+        }
+    }
+
     private var standardSTTSettingsView: some View {
         Form {
             Section("语音转写") {
@@ -707,8 +734,8 @@ struct SettingsView: View {
 
                 if SystemTranscription.isSupported {
                     // macOS 26 起普通模式默认走系统语音识别：无需下载 465 MB 模型，
-                    // 只需确认当前系统语言的模型是否已安装
-                    systemTranscriptionStatusRow(language: "")
+                    // 只需确认所选语言的模型是否已安装
+                    systemTranscriptionStatusRow(language: settingsVM.whisperLanguage)
                 } else if isStandardWhisperModelReady {
                     Label("转写组件已就绪", systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.green)
@@ -726,6 +753,8 @@ struct SettingsView: View {
                     }
                 }
             }
+
+            languageSettingsSection
 
             Section("说话人区分") {
                 if isDiarizationModelReady {
@@ -763,7 +792,7 @@ struct SettingsView: View {
         } message: {
             Text(systemTranscriptionErrorText)
         }
-        .task { refreshSystemLocaleStatus(language: "") }
+        .task(id: settingsVM.whisperLanguage) { refreshSystemLocaleStatus(language: settingsVM.whisperLanguage) }
     }
 
     private var standardRecordingSettingsView: some View {
@@ -1041,21 +1070,7 @@ struct SettingsView: View {
                     }
             }
 
-            Section("语言设置") {
-                Picker("转写语言", selection: $settingsVM.whisperLanguage) {
-                    ForEach(WhisperLanguage.allCases) { lang in
-                        Text(lang == .auto && settingsVM.sttMode == .system ? String(localized: "跟随系统") : lang.displayName).tag(lang.rawValue)
-                    }
-                }
-                if settingsVM.whisperLanguage == WhisperLanguage.zh.rawValue || settingsVM.whisperLanguage == WhisperLanguage.zhYue.rawValue {
-                    Picker("中文字形", selection: Binding(
-                        get: { settingsVM.makeSTTConfig().effectiveScript },
-                        set: { settingsVM.whisperScript = $0 }
-                    )) {
-                        ForEach(TranscriptScript.allCases, id: \.self) { Text($0.name).tag($0) }
-                    }
-                }
-            }
+            languageSettingsSection
 
             Section("说话人分离") {
                 Toggle(isOn: $settingsVM.enableSpeakerDiarization) {

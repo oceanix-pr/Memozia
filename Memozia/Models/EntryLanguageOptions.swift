@@ -1,6 +1,6 @@
 import Foundation
 
-/// Processing choices travel with the entry, independently of the Mac's interface language.
+/// 旧版条目语言文件的归档格式，仅用于兼容合并与清理；新任务统一读取全局设置。
 struct EntryLanguageOptions: Codable, Equatable, Sendable {
     static let didChange = Notification.Name("entryLanguageOptionsDidChange")
 
@@ -59,6 +59,13 @@ enum TranscriptScript: String, CaseIterable, Codable, Sendable {
 }
 
 enum ContentLanguages {
+    static let outputLanguageDefaultsKey = "summary_output_language"
+
+    static func savedOutputLanguage(in defaults: UserDefaults = .standard) -> String {
+        let code = defaults.string(forKey: outputLanguageDefaultsKey) ?? ""
+        return choices.contains { $0.code == code } ? code : ""
+    }
+
     static let choices: [(code: String, nativeName: String)] = [
         ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English"),
         ("ja", "日本語"), ("ko", "한국어"), ("de", "Deutsch"), ("fr", "Français"),

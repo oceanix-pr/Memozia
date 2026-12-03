@@ -106,6 +106,7 @@ struct HelpView: View {
             Button(experience.isPro ? String(localized: "大模型") : String(localized: "智能服务")) { navigate(.llm) }
                 .accessibilityIdentifier("helpOpenIntelligence")
         case .language:
+            Button("语音转写") { navigate(.stt) }
             Button("界面语言") { navigate(.about) }
         case .hotkeys:
             Button("热键") { navigate(.hotkeys) }
