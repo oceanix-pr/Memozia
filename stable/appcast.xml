@@ -3,25 +3,37 @@
     <channel>
         <title>Memozia</title>
         <item>
-            <title>9.9.1</title>
-            <pubDate>Wed, 02 Dec 2026 23:20:20 +0800</pubDate>
-            <sparkle:version>171</sparkle:version>
-            <sparkle:shortVersionString>9.9.1</sparkle:shortVersionString>
+            <title>9.9.2</title>
+            <pubDate>Thu, 03 Dec 2026 21:21:51 +0800</pubDate>
+            <sparkle:version>172</sparkle:version>
+            <sparkle:shortVersionString>9.9.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.1 (171)
+            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.2 (172)
 
-- Deleting a recording or quick note, including through batch deletion, now preserves its exported tasks in Apple Reminders.
-- If you delete the source entry while a Reminders export is running, committed reminders are kept and the deleted entry folder is not recreated.
+- Find recordings and notes in a more readable sidebar. Playback controls and transcript search adapt to narrow windows. A failed save now leaves the note draft open for retry.
+- Background jobs keep their approved model destination. An incomplete disk scan pauses processing, and the queue can recover from a valid backup when its main file is missing.
+- Text extracted locally from images and video frames follows the text privacy settings when sent to a remote model. This protection does not cover images or frames sent directly.
+- The preview package removes local build paths from the app and its helper, and excludes machine-specific extended attributes from the archive.
+- The main window and About page use the same rendered application icon as Finder and the Dock. Source builds use a pinned MLX package with the unused Hugging Face macro integration removed.
 
-- 删除录音或快捷笔记（包括批量删除）时，保留已导出到 Apple「提醒事项」的关联任务。
-- 在导出提醒事项期间删除来源条目，也会保留系统已提交的提醒事项，并避免重新创建已删除的条目文件夹。
+This Apple Silicon preview requires macOS 15 or later. It uses ad hoc signing and Hardened Runtime. Apple has not notarized this build. Sparkle verifies the ZIP with Ed25519. In Memozia 9.7.0 or later, choose **Check for Updates**. For a first installation, unzip the download and copy `Memozia.app` to Applications.
 
-This Apple Silicon preview requires macOS 15 or later. It uses ad-hoc signing with Hardened Runtime and is distributed without Apple notarization. Sparkle verifies the update ZIP with Ed25519. In Memozia 9.7.0 or later, choose **Check for Updates**. For a first installation, extract the ZIP and copy `Memozia.app` to Applications.
+Validation covered the macOS unit suite with 607 passes and 16 environment-gated skips, five isolated storage-boundary tests, the library search and draft-retention UI test, the isolated launch smoke test, and five update-feed script tests. The shared UI launcher now uses a temporary home and the existing in-memory interface-test mode. Live recording, an installed-model inference run, and an in-place upgrade with system permission retention remain outside this release's end-to-end checks.
+
+## 中文
+
+- 侧栏更容易区分录音、视频和笔记。窄窗口下，播放控制和转写搜索会自动调整布局。新建笔记保存失败时，草稿留在编辑器里，可以直接重试。
+- 后台任务沿用发起时确认的模型服务。磁盘扫描不完整时会暂停处理，主队列文件缺失时可从有效备份恢复。
+- 图片和视频帧经本机 OCR 提取的文字，发送至远端模型时遵循文本隐私设置。直接发送的图片和视频帧不在文本脱敏范围内。
+- 安装包移除了主程序和辅助程序中的本机构建路径，并排除构建机器的扩展属性元数据。
+- 主窗口与关于页统一使用 Finder、Dock 中的应用图标。源码构建采用固定上游版本的 MLX 本地包，并移除未使用的 Hugging Face 宏集成。
 
 本版为 Apple Silicon 未公证预览版，要求 macOS 15 或更高版本，使用临时签名并启用 Hardened Runtime。Sparkle 通过 Ed25519 验证更新包。9.7.0 及以上版本可在应用内检查更新。首次安装请解压 ZIP，将 `Memozia.app` 拷贝到「应用程序」。
+
+本次完整单元测试 607 项通过、16 项按环境条件跳过。另有 5 项独立存储边界测试、资料库搜索与草稿保留界面测试、隔离启动冒烟测试和 5 项更新源脚本测试通过。共用界面测试启动器已改用临时用户目录及现有内存测试模式。本次端到端检查尚未覆盖真实录音、已安装模型推理及保留系统权限的原位升级。
 ]]></description>
-            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.1/Memozia-v9.9.1-171-arm64.zip" length="45077187" type="application/octet-stream" sparkle:edSignature="+AcHSAAMackn3i+qOT/KepYi094v1/XZQWkmTFSXo/MWDXz6V4p+CNDhWvEiNwuunVkub6kYwS0JcbWSQsxHBQ=="/>
+            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.2/Memozia-v9.9.2-172-arm64.zip" length="40227297" type="application/octet-stream" sparkle:edSignature="E1/8IT+hwBD58Y+ZIRR61YsC+tIIIRh6cpXrDc0bIxJqIH2Cr2jN35K9EeuvYdG3kQARNCTimGhZf0LJ6XbeCg=="/>
         </item>
     </channel>
 </rss>
