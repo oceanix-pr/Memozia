@@ -16,7 +16,7 @@
    # 现有未公证预览分发显式追加 --unnotarized-test。
    ```
 
-   脚本不修改原构建，校验实际版本、独立 feed、公钥、CPU 架构、ONNX 引用和签名；调用 Sparkle 从 Keychain 签名，并独立使用包内公钥验证 ZIP 签名。预览包在副本中保留 Hardened Runtime，使用现有本地签名的单应用库验证例外。
+   脚本不修改原构建，压缩时排除扩展属性和资源叉，避免携带构建机器的溯源元数据。脚本校验实际版本、独立 feed、公钥、CPU 架构、ONNX 引用和签名，调用 Sparkle 从 Keychain 签名，并独立使用包内公钥验证 ZIP 签名。预览包在副本中保留 Hardened Runtime，使用现有本地签名的单应用库验证例外。
 4. 用 `gh release create <tag> <updates/ZIP> <updates/appcast.xml> <updates/SHA256SUMS> --draft --prerelease --notes-file docs/releases/<版本>.md` 创建草稿。核对实际附件与启动、录音中的安装保护、保存失败和重启行为；说明未覆盖项。发布后附件不替换。
 5. 公开 Release 后运行 `python3 Scripts/publish_update_feed.py <tag>` 只读验包，再运行同命令加 `--publish` 推进 `updates` 分支。脚本匿名下载公开附件，验证 ZIP 完整性、SHA-256、Ed25519、Bundle 版本与更新配置，并拒绝同构建替换或版本倒退；写入使用旧 blob SHA 防止并发覆盖。网络和权限错误必须停止，不能当作空 feed。
 6. 匿名读取 stable feed 并核对版本、签名、URL 和包长度。未完成 feed 更新时，不宣称自动更新已发布。保留发布 ZIP、appcast、SHA256SUMS、构建与测试日志。

@@ -75,7 +75,8 @@ def main():
     updates = args.output / 'updates'
     updates.mkdir()
     archive = updates / f'Memozia-v{version}-{build}-arm64.zip'
-    run('ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app, archive)
+    # Exclude machine provenance and other extended attributes from distribution.
+    run('ditto', '-c', '-k', '--norsrc', '--noextattr', '--noqtn', '--keepParent', app, archive)
     notes = ROOT / f'docs/releases/{version}.md'
     archive.with_suffix('.md').write_bytes(notes.read_bytes())
     run(args.sparkle_bin / 'generate_appcast', '--account', ACCOUNT,
