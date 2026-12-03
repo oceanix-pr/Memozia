@@ -1,0 +1,302 @@
+[
+  {
+    "language": "en",
+    "locale": "en_US",
+    "title": "Product team meeting",
+    "otherTitles": [
+      "Website design review",
+      "Feature discussion",
+      "Work notes"
+    ],
+    "speakers": [
+      "Product",
+      "Design",
+      "Engineering"
+    ],
+    "transcript": [
+      "Today we are reviewing the app preview: the first meeting workflow, setup, and the next round of feedback.",
+      "The welcome screen now offers recording, import, and notes. We will keep the first steps short and put advanced controls in Pro mode.",
+      "We can record the microphone and meeting audio together. The transcript, summary, and tasks stay with the original recording.",
+      "I will prepare a short walkthrough with fictional meeting content so that the screenshots can be shared publicly.",
+      "I will check recovery and longer recordings. Let us review those results with the first group of testers next Tuesday."
+    ],
+    "summary": "# Product team meeting\n\n> Demo workspace · Fictional meeting content\n\n## Overview\nThe team reviewed the preview and agreed to make the first meeting easy to complete.\n\n## Key decisions\n- **Start with the essentials:** record or import, review the transcript, then read the summary and check the tasks.\n- **Keep setup clear:** explain local processing and offer advanced controls in Pro mode.\n- **Test with real use:** invite a small group and collect feedback after their first meeting.\n\n## Preview checklist\nTry a short online meeting and an imported recording. Before a longer session, check the audio source, speaker labels and summary language.\n\n## Review criteria\nEach tester should find the original recording, verify a decision against the transcript and identify who owns the next action. Collect unclear wording for the next design review.\n\n## Next steps\nDesign will prepare the walkthrough. Engineering will verify recovery. Product will collect feedback.\n\n## Follow-up\nReview the findings together next Tuesday and prioritize issues that block the first meeting.",
+    "tasks": [
+      "Prepare the first meeting walkthrough",
+      "Verify recovery and longer recordings",
+      "Collect feedback from preview testers"
+    ],
+    "summaryTab": "Summary",
+    "writeButton": "Write to Reminders"
+  },
+  {
+    "language": "zh-Hans",
+    "locale": "zh_CN",
+    "title": "产品团队周会",
+    "otherTitles": [
+      "官网设计评审",
+      "功能需求讨论",
+      "工作笔记"
+    ],
+    "speakers": [
+      "产品",
+      "设计",
+      "研发"
+    ],
+    "transcript": [
+      "今天我们对齐应用的预览范围，重点看首次会议流程、设置，以及下一轮反馈。",
+      "欢迎页现在提供录音、导入和笔记三个入口。我们会简化首次操作，把高级控制放在专业模式中。",
+      "麦克风和会议声音可以一起录制，转写、纪要和待办会与原始录音保存在同一条记录里。",
+      "我来制作简短的上手演示。演示统一使用虚构会议内容，方便公开分享截图。",
+      "我负责检查异常恢复和长时间录音。下周二和第一批试用用户一起评审结果。"
+    ],
+    "summary": "# 产品团队周会\n\n> 演示工作区 · 虚构会议内容\n\n## 会议概览\n团队核对了预览范围，决定先让用户顺利完成第一场会议。\n\n## 主要决策\n- **先完成核心流程：** 录音或导入，核对转写，阅读纪要，再检查待办。\n- **简化首次设置：** 说明本地处理方式，高级控制放在专业模式中。\n- **收集使用反馈：** 邀请一小组用户，了解他们完成首场会议时遇到的障碍。\n\n## 试用安排\n先完成一场简短的线上会议，再导入一份已有录音。开始长时间录音前，检查声音来源、说话人标注和纪要语言是否符合预期。\n\n## 核对标准\n试用者应能找到原始录音，对照转写核实一项决策，并明确下一步由谁负责。收集难以理解的界面文案，供下一次设计评审讨论。\n\n## 下一步\n设计团队制作上手演示，研发团队检查异常恢复，产品团队收集试用反馈。\n\n## 后续评审\n下周二一起评审结果，优先处理阻碍用户完成首场会议的问题。",
+    "tasks": [
+      "制作首次会议上手演示",
+      "检查异常恢复和长时间录音",
+      "收集预览版用户反馈"
+    ],
+    "summaryTab": "总结",
+    "writeButton": "写入提醒事项"
+  },
+  {
+    "language": "ja",
+    "locale": "ja_JP",
+    "title": "製品チームミーティング",
+    "otherTitles": [
+      "サイトのデザインレビュー",
+      "機能の検討",
+      "作業ノート"
+    ],
+    "speakers": [
+      "製品",
+      "デザイン",
+      "開発"
+    ],
+    "transcript": [
+      "今日はアプリのプレビューについて、初回の会議フロー、設定、次のフィードバックを確認します。",
+      "開始画面には録音、読み込み、ノートの入口があります。最初の操作を簡単にし、詳細な設定はプロモードにまとめます。",
+      "マイクと会議の音声を一緒に録音できます。文字起こし、要約、タスクは元の録音と同じ項目に保存されます。",
+      "短い使い方のデモを作ります。公開できるよう、架空の会議データでスクリーンショットを用意します。",
+      "復元と長時間録音を確認します。来週火曜日に最初の利用者のフィードバックと合わせて振り返りましょう。"
+    ],
+    "summary": "# 製品チームミーティング\n\n> デモ用ワークスペース · 架空の会議データ\n\n## 概要\nプレビューの範囲を確認し、最初の会議を完了しやすくする方針で合意しました。\n\n## 決定事項\n- **基本操作を優先：** 録音か読み込みから始め、文字起こし、要約、タスクを確認します。\n- **設定を分かりやすく：** ローカル処理を説明し、詳細な操作はプロモードにまとめます。\n- **利用後の意見を収集：** 少人数に試してもらい、初回の会議で困った点を聞きます。\n\n## 試用の手順\n短いオンライン会議と既存録音の読み込みを試します。長時間の録音に進む前に、音声の入力元、話者の表示、要約の言語を確認します。\n\n## 確認の基準\n利用者が元の録音を見つけ、文字起こしで決定事項を確かめ、次の担当者を把握できるか確認します。分かりにくい表現は次のデザインレビューで検討します。\n\n## 次のアクション\nデザイン担当がデモを作成し、開発担当が復元を検証、製品担当がフィードバックを集めます。\n\n## 振り返り\n来週火曜日に結果を確認し、初回の会議を妨げる問題から対応します。",
+    "tasks": [
+      "初回の会議の使い方デモを作成",
+      "復元と長時間録音を検証",
+      "プレビュー利用者の意見を収集"
+    ],
+    "summaryTab": "要約",
+    "writeButton": "リマインダーに書き込む"
+  },
+  {
+    "language": "ko",
+    "locale": "ko_KR",
+    "title": "제품팀 회의",
+    "otherTitles": [
+      "웹사이트 디자인 검토",
+      "기능 논의",
+      "업무 노트"
+    ],
+    "speakers": [
+      "기획",
+      "디자인",
+      "개발"
+    ],
+    "transcript": [
+      "오늘은 앱 미리보기의 첫 회의 흐름, 설정, 다음 사용자 피드백을 검토하겠습니다.",
+      "시작 화면에서 녹음, 가져오기, 노트를 선택할 수 있습니다. 첫 단계를 간단히 하고 고급 설정은 프로 모드에 모으겠습니다.",
+      "마이크와 회의 오디오를 함께 녹음할 수 있습니다. 전사, 요약, 할 일은 원본 녹음과 같은 항목에 저장됩니다.",
+      "짧은 사용 안내를 만들겠습니다. 스크린샷을 공개할 수 있도록 가상의 회의 데이터를 사용하겠습니다.",
+      "복구와 장시간 녹음을 확인하겠습니다. 다음 주 화요일에 첫 사용자들의 의견과 함께 결과를 검토합시다."
+    ],
+    "summary": "# 제품팀 회의\n\n> 데모 작업 공간 · 가상의 회의 데이터\n\n## 개요\n미리보기 범위를 검토하고 첫 회의를 쉽게 마칠 수 있도록 하기로 했습니다.\n\n## 결정 사항\n- **기본 흐름에 집중:** 녹음 또는 가져오기로 시작해 전사, 요약, 할 일을 확인합니다.\n- **쉬운 설정:** 로컬 처리 방식을 설명하고 고급 설정은 프로 모드에 모읍니다.\n- **사용 후 의견 수집:** 소규모 사용자에게 첫 회의에서 겪은 어려움을 묻습니다.\n\n## 시험 사용 계획\n짧은 온라인 회의와 기존 녹음 가져오기를 먼저 시험합니다. 긴 회의를 시작하기 전에 오디오 소스, 화자 표시, 요약 언어를 확인합니다.\n\n## 검토 기준\n사용자가 원본 녹음을 찾고, 전사에서 결정 사항을 확인하며, 다음 작업의 담당자를 알 수 있어야 합니다. 이해하기 어려운 문구는 다음 디자인 검토에서 다룹니다.\n\n## 다음 작업\n디자인팀은 사용 안내를 만들고, 개발팀은 복구를 검증하며, 기획팀은 피드백을 모읍니다.\n\n## 후속 검토\n다음 주 화요일에 결과를 검토하고 첫 회의를 방해하는 문제부터 해결합니다.",
+    "tasks": [
+      "첫 회의 사용 안내 만들기",
+      "복구와 장시간 녹음 검증",
+      "미리보기 사용자 의견 수집"
+    ],
+    "summaryTab": "요약",
+    "writeButton": "알림에 쓰기"
+  },
+  {
+    "language": "es",
+    "locale": "es_ES",
+    "title": "Reunión de producto",
+    "otherTitles": [
+      "Revisión del diseño web",
+      "Revisión de funciones",
+      "Notas de trabajo"
+    ],
+    "speakers": [
+      "Producto",
+      "Diseño",
+      "Desarrollo"
+    ],
+    "transcript": [
+      "Hoy revisamos la versión preliminar de la app: la primera reunión, la configuración y la próxima ronda de comentarios.",
+      "La pantalla de inicio ofrece grabación, importación y notas. Simplificaremos los primeros pasos y dejaremos los controles avanzados en el modo profesional.",
+      "Podemos grabar el micrófono y el audio de la reunión juntos. La transcripción, el resumen y las tareas se guardan con la grabación original.",
+      "Prepararé una breve guía con contenido de una reunión ficticia para poder compartir las capturas públicamente.",
+      "Comprobaré la recuperación y las grabaciones largas. Revisaremos los resultados con el primer grupo de usuarios el próximo martes."
+    ],
+    "summary": "# Reunión de producto\n\n> Espacio de demostración · Reunión ficticia\n\n## Resumen\nEl equipo revisó la versión preliminar y acordó facilitar la primera reunión.\n\n## Decisiones\n- **Empezar por lo esencial:** grabar o importar, revisar la transcripción, leer el resumen y comprobar las tareas.\n- **Simplificar la configuración:** explicar el procesamiento local y reservar los controles avanzados para el modo profesional.\n- **Recoger opiniones:** invitar a un grupo pequeño y preguntar por su primera reunión.\n\n## Plan de prueba\nProbar una reunión breve en línea y una grabación importada. Antes de una sesión larga, comprobar la fuente de audio, los hablantes y el idioma del resumen.\n\n## Criterios de revisión\nCada usuario debe encontrar la grabación original, contrastar una decisión con la transcripción e identificar al responsable de la siguiente acción. Recoger los textos confusos para la próxima revisión de diseño.\n\n## Próximos pasos\nEl equipo de diseño preparará la guía, el equipo de desarrollo comprobará la recuperación y el equipo de producto recogerá los comentarios.\n\n## Seguimiento\nRevisar los resultados el próximo martes y priorizar los problemas que impidan completar la primera reunión.",
+    "tasks": [
+      "Preparar la guía para la primera reunión",
+      "Comprobar la recuperación y las grabaciones largas",
+      "Recoger comentarios de los primeros usuarios"
+    ],
+    "summaryTab": "Resumen",
+    "writeButton": "Escribir en Recordatorios"
+  },
+  {
+    "language": "fr",
+    "locale": "fr_FR",
+    "title": "Réunion produit",
+    "otherTitles": [
+      "Revue du design du site",
+      "Revue des fonctions",
+      "Notes de travail"
+    ],
+    "speakers": [
+      "Produit",
+      "Design",
+      "Développement"
+    ],
+    "transcript": [
+      "Aujourd’hui, nous examinons l’aperçu de l’app : la première réunion, la configuration et les prochains retours utilisateurs.",
+      "L’écran d’accueil propose l’enregistrement, l’importation et les notes. Nous simplifierons les premières étapes et garderons les réglages avancés dans le mode professionnel.",
+      "Nous pouvons enregistrer le microphone et le son de la réunion ensemble. La transcription, le résumé et les tâches restent associés à l’enregistrement original.",
+      "Je préparerai un petit guide avec une réunion fictive pour que les captures puissent être partagées publiquement.",
+      "Je vérifierai la récupération et les enregistrements longs. Nous examinerons les résultats avec les premiers utilisateurs mardi prochain."
+    ],
+    "summary": "# Réunion produit\n\n> Espace de démonstration · Réunion fictive\n\n## Vue d’ensemble\nL’équipe a examiné l’aperçu et décidé de faciliter la première réunion.\n\n## Décisions\n- **Commencer par l’essentiel :** enregistrer ou importer, relire la transcription, puis vérifier le résumé et les tâches.\n- **Simplifier la configuration :** expliquer le traitement local et réserver les réglages avancés au mode professionnel.\n- **Recueillir les avis :** inviter un petit groupe et demander un retour après la première réunion.\n\n## Plan d’essai\nTester une courte réunion en ligne et un enregistrement importé. Avant une session longue, vérifier la source audio, les intervenants et la langue du résumé.\n\n## Critères de vérification\nChaque utilisateur doit retrouver l’enregistrement, vérifier une décision dans la transcription et identifier le responsable de la prochaine action. Recueillir les formulations peu claires pour la prochaine revue de design.\n\n## Prochaines étapes\nL’équipe de design préparera le guide, l’équipe de développement vérifiera la récupération et l’équipe produit recueillera les retours.\n\n## Suivi\nExaminer les résultats mardi prochain et traiter en priorité ce qui empêche de terminer une première réunion.",
+    "tasks": [
+      "Préparer le guide de la première réunion",
+      "Vérifier la récupération et les enregistrements longs",
+      "Recueillir les avis des premiers utilisateurs"
+    ],
+    "summaryTab": "Résumé",
+    "writeButton": "Écrire dans Rappels"
+  },
+  {
+    "language": "ru",
+    "locale": "ru_RU",
+    "title": "Встреча команды продукта",
+    "otherTitles": [
+      "Обзор дизайна сайта",
+      "Обсуждение функций",
+      "Рабочие заметки"
+    ],
+    "speakers": [
+      "Продукт",
+      "Дизайн",
+      "Разработка"
+    ],
+    "transcript": [
+      "Сегодня обсудим первую встречу, настройку приложения и сбор отзывов.",
+      "На начальном экране доступны запись, импорт и заметки. Первые шаги упростим, а расширенные настройки оставим в профессиональном режиме.",
+      "Можно одновременно записать микрофон и звук встречи. Расшифровка, резюме и задачи сохраняются вместе с исходной записью.",
+      "Отдел дизайна подготовит краткую инструкцию с вымышленной встречей, чтобы снимки экрана можно было опубликовать.",
+      "Отдел разработки проверит восстановление и длинные записи. Обсудим результаты и отзывы пользователей на следующей встрече."
+    ],
+    "summary": "# Встреча команды продукта\n\n> Демонстрация · Вымышленная рабочая встреча\n\n## Обзор\nКоманда обсудила приложение и решила упростить первую встречу.\n\n## Решения\n- **Начать с основ:** записать или импортировать встречу, проверить расшифровку, резюме и задачи.\n- **Упростить настройку:** объяснить локальную обработку и вынести расширенные параметры в профессиональный режим.\n- **Собрать отзывы:** пригласить небольшую группу и узнать о сложностях после первой встречи.\n\n## План проверки\nПопробовать короткую онлайн-встречу и импорт готовой записи. Перед длинной сессией проверить источник звука, имена участников и язык резюме.\n\n## Критерии\nПользователь должен найти исходную запись, сверить решение с расшифровкой и понять, кто отвечает за следующий шаг. Неясные формулировки обсудим на следующем обзоре дизайна.\n\n## Следующие шаги\nОтдел дизайна подготовит инструкцию, разработка проверит восстановление, команда продукта соберёт отзывы.\n\n## Продолжение\nНа следующей встрече обсудим результаты и сначала устраним проблемы, мешающие завершить первую встречу.",
+    "tasks": [
+      "Подготовить инструкцию для первой встречи",
+      "Проверить восстановление и длинные записи",
+      "Собрать отзывы пользователей"
+    ],
+    "summaryTab": "Резюме",
+    "writeButton": "Записать в Напоминания"
+  },
+  {
+    "language": "ar",
+    "locale": "ar_SA",
+    "title": "اجتماع فريق المنتج",
+    "otherTitles": [
+      "مراجعة تصميم الموقع",
+      "مناقشة الميزات",
+      "ملاحظات العمل"
+    ],
+    "speakers": [
+      "المنتج",
+      "التصميم",
+      "التطوير"
+    ],
+    "transcript": [
+      "نراجع اليوم خطوات الاجتماع الأول وإعداد التطبيق وجمع ملاحظات الاستخدام.",
+      "تتيح شاشة البداية التسجيل والاستيراد والملاحظات. سنبسّط الخطوات الأولى ونضع الإعدادات المتقدمة في الوضع الاحترافي.",
+      "يمكن تسجيل الميكروفون وصوت الاجتماع معًا. يبقى النص والملخص والمهام مع التسجيل الأصلي.",
+      "سيعد فريق التصميم دليلًا قصيرًا بمحتوى اجتماع خيالي حتى نتمكن من مشاركة لقطات الشاشة.",
+      "سيتحقق فريق التطوير من الاستعادة والتسجيلات الطويلة. نراجع النتائج وملاحظات المستخدمين في الاجتماع المقبل."
+    ],
+    "summary": "# اجتماع فريق المنتج\n\n> مساحة عرض توضيحي · اجتماع عمل خيالي\n\n## نظرة عامة\nراجع الفريق التطبيق واتفق على تسهيل إكمال الاجتماع الأول.\n\n## القرارات\n- **البدء بالأساسيات:** التسجيل أو الاستيراد ثم مراجعة النص والملخص والمهام.\n- **تبسيط الإعداد:** توضيح المعالجة المحلية وإتاحة الإعدادات المتقدمة في الوضع الاحترافي.\n- **جمع الآراء:** دعوة مجموعة صغيرة والسؤال عن الصعوبات بعد الاجتماع الأول.\n\n## خطة التجربة\nتجربة اجتماع قصير عبر الإنترنت واستيراد تسجيل موجود. قبل جلسة طويلة، نتحقق من مصدر الصوت وأسماء المتحدثين ولغة الملخص.\n\n## معايير المراجعة\nينبغي أن يتمكن المستخدم من العثور على التسجيل الأصلي والتحقق من قرار بالرجوع إلى النص ومعرفة المسؤول عن الخطوة التالية. نجمع العبارات غير الواضحة لمراجعة التصميم المقبلة.\n\n## الخطوات التالية\nيعد فريق التصميم الدليل، ويتحقق فريق التطوير من الاستعادة، ويجمع فريق المنتج الملاحظات.\n\n## المتابعة\nنراجع النتائج في الاجتماع المقبل ونعالج أولًا ما يمنع إكمال الاجتماع الأول.",
+    "tasks": [
+      "إعداد دليل الاجتماع الأول",
+      "التحقق من الاستعادة والتسجيلات الطويلة",
+      "جمع آراء المستخدمين"
+    ],
+    "summaryTab": "ملخص",
+    "writeButton": "كتابة إلى التذكيرات"
+  },
+  {
+    "language": "th",
+    "locale": "th_TH",
+    "title": "ประชุมทีมผลิตภัณฑ์",
+    "otherTitles": [
+      "ทบทวนการออกแบบเว็บไซต์",
+      "หารือฟีเจอร์",
+      "บันทึกงาน"
+    ],
+    "speakers": [
+      "ผลิตภัณฑ์",
+      "ออกแบบ",
+      "พัฒนา"
+    ],
+    "transcript": [
+      "วันนี้เราจะทบทวนขั้นตอนการประชุมครั้งแรก การตั้งค่าแอป และการรับความคิดเห็นจากผู้ใช้",
+      "หน้าเริ่มต้นมีการบันทึก นำเข้า และจดบันทึก เราจะทำขั้นตอนแรกให้ง่ายและเก็บการตั้งค่าขั้นสูงไว้ในโหมดโปร",
+      "บันทึกไมโครโฟนและเสียงการประชุมพร้อมกันได้ ข้อความถอดเสียง สรุป และงานจะอยู่กับไฟล์ต้นฉบับ",
+      "ทีมออกแบบจะทำคู่มือสั้น ๆ โดยใช้การประชุมสมมติ เพื่อให้เผยแพร่ภาพหน้าจอได้",
+      "ทีมพัฒนาจะตรวจสอบการกู้คืนและการบันทึกระยะยาว แล้วทบทวนผลกับความคิดเห็นของผู้ใช้ในการประชุมครั้งถัดไป"
+    ],
+    "summary": "# ประชุมทีมผลิตภัณฑ์\n\n> พื้นที่สาธิต · เนื้อหาการประชุมงานสมมติ\n\n## ภาพรวม\nทีมทบทวนแอปและตกลงทำให้ผู้ใช้ทำการประชุมครั้งแรกได้ง่ายขึ้น\n\n## ข้อตกลง\n- **เริ่มจากขั้นตอนหลัก:** บันทึกหรือนำเข้า ตรวจข้อความถอดเสียง แล้วอ่านสรุปและตรวจงาน\n- **ตั้งค่าให้ง่าย:** อธิบายการประมวลผลในเครื่องและแยกการตั้งค่าขั้นสูงไว้ในโหมดโปร\n- **รับความคิดเห็น:** เชิญผู้ใช้กลุ่มเล็กและสอบถามปัญหาหลังการประชุมครั้งแรก\n\n## แผนทดลอง\nลองประชุมออนไลน์สั้น ๆ และนำเข้าไฟล์บันทึกเดิม ก่อนเริ่มการประชุมยาวให้ตรวจแหล่งเสียง ชื่อผู้พูด และภาษาของสรุป\n\n## เกณฑ์ทบทวน\nผู้ใช้ควรหาไฟล์ต้นฉบับ ตรวจข้อตกลงกับข้อความถอดเสียง และทราบผู้รับผิดชอบงานถัดไปได้ รวบรวมข้อความที่เข้าใจยากไว้ทบทวนการออกแบบ\n\n## งานถัดไป\nทีมออกแบบทำคู่มือ ทีมพัฒนาตรวจการกู้คืน และทีมผลิตภัณฑ์รวบรวมความคิดเห็น\n\n## ติดตามผล\nทบทวนผลในการประชุมครั้งถัดไปและแก้ปัญหาที่ขัดขวางการประชุมครั้งแรกก่อน",
+    "tasks": [
+      "จัดทำคู่มือการประชุมครั้งแรก",
+      "ตรวจการกู้คืนและการบันทึกระยะยาว",
+      "รวบรวมความคิดเห็นจากผู้ใช้"
+    ],
+    "summaryTab": "สรุป",
+    "writeButton": "เขียนลงเตือนความจำ"
+  },
+  {
+    "language": "vi",
+    "locale": "vi_VN",
+    "title": "Họp nhóm sản phẩm",
+    "otherTitles": [
+      "Duyệt thiết kế trang web",
+      "Thảo luận tính năng",
+      "Ghi chú công việc"
+    ],
+    "speakers": [
+      "Sản phẩm",
+      "Thiết kế",
+      "Phát triển"
+    ],
+    "transcript": [
+      "Hôm nay chúng ta xem lại cuộc họp đầu tiên, phần thiết lập ứng dụng và việc thu thập phản hồi.",
+      "Màn hình đầu có ghi âm, nhập tệp và ghi chú. Chúng ta sẽ đơn giản hóa những bước đầu và đưa thiết lập nâng cao vào chế độ chuyên nghiệp.",
+      "Có thể ghi micrô và âm thanh cuộc họp cùng lúc. Bản chép lời, tóm tắt và công việc được lưu cùng bản ghi gốc.",
+      "Nhóm thiết kế sẽ làm hướng dẫn ngắn bằng nội dung cuộc họp hư cấu để có thể chia sẻ ảnh chụp màn hình.",
+      "Nhóm phát triển sẽ kiểm tra khả năng khôi phục và bản ghi dài. Chúng ta cùng xem kết quả và phản hồi của người dùng trong cuộc họp tới."
+    ],
+    "summary": "# Họp nhóm sản phẩm\n\n> Không gian minh họa · Cuộc họp công việc hư cấu\n\n## Tổng quan\nNhóm đã xem lại ứng dụng và thống nhất giúp người dùng hoàn thành cuộc họp đầu tiên dễ dàng hơn.\n\n## Quyết định\n- **Bắt đầu từ cốt lõi:** ghi âm hoặc nhập tệp, kiểm tra bản chép lời, rồi xem tóm tắt và công việc.\n- **Thiết lập rõ ràng:** giải thích xử lý cục bộ và dành các tùy chọn nâng cao cho chế độ chuyên nghiệp.\n- **Thu thập ý kiến:** mời một nhóm nhỏ và hỏi về khó khăn sau cuộc họp đầu tiên.\n\n## Kế hoạch thử nghiệm\nThử một cuộc họp trực tuyến ngắn và một tệp có sẵn. Trước phiên dài, kiểm tra nguồn âm thanh, tên người nói và ngôn ngữ tóm tắt.\n\n## Tiêu chí kiểm tra\nNgười dùng cần tìm được bản ghi gốc, đối chiếu quyết định với bản chép lời và biết người phụ trách bước tiếp theo. Ghi lại những câu khó hiểu để duyệt thiết kế lần sau.\n\n## Bước tiếp theo\nNhóm thiết kế làm hướng dẫn, nhóm phát triển kiểm tra khôi phục và nhóm sản phẩm thu thập phản hồi.\n\n## Theo dõi\nXem kết quả trong cuộc họp tới và ưu tiên xử lý vấn đề cản trở cuộc họp đầu tiên.",
+    "tasks": [
+      "Soạn hướng dẫn cho cuộc họp đầu tiên",
+      "Kiểm tra khôi phục và các bản ghi dài",
+      "Thu thập phản hồi của người dùng"
+    ],
+    "summaryTab": "Tóm tắt",
+    "writeButton": "Ghi vào Lời nhắc"
+  }
+]

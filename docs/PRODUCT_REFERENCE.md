@@ -1,6 +1,6 @@
 # Memozia product reference
 
-[English introduction](../README.md) · [简体中文](../README.zh-CN.md) · [日本語](../README.ja.md) · [한국어](../README.ko.md) · [Build from source](BUILDING.md)
+[English](../README.md) · [简体中文](../README.zh-CN.md) · [日本語](../README.ja.md) · [한국어](../README.ko.md) · [Español](../README.es.md) · [Français](../README.fr.md) · [Русский](../README.ru.md) · [العربية](../README.ar.md) · [ไทย](../README.th.md) · [Bahasa Melayu](../README.ms.md) · [Tiếng Việt](../README.vi.md) · [Build from source](BUILDING.md)
 
 This page retains the detailed product reference in five languages. For installation and first use, start with the product README. Developer setup and build commands are in [BUILDING.md](BUILDING.md).
 
@@ -13,12 +13,12 @@ Memozia（闻墨集）是一款支持全流程本地处理的多语言原生 mac
 ### 核心能力
 
 - **可靠采集**：同时录制麦克风与系统音频，使用分片写入、崩溃恢复和磁盘空间保护降低长会议丢失风险。
-- **本地语音智能**：使用 WhisperKit 转写，使用 sherpa-onnx 完成说话人分离，并支持声纹识别、繁简归一和自定义词典纠正。
+- **本地语音智能**：macOS 26 及以上可使用系统语音识别，也支持 WhisperKit；使用 sherpa-onnx 完成说话人分离。专业模式提供声纹识别与自定义词典，中文转写支持繁简归一。
 - **从记录到行动**：通过全局处理队列串联转写、视频画面分析、总结与待办提取；写入系统提醒事项前始终由用户确认。
-- **灵活的模型接入**：支持用户配置的 OpenAI 兼容接口，也可连接 LM Studio、Ollama 等本地服务。
+- **灵活的模型接入**：内置 Qwen3.5-2B 本地处理入口，模型按需下载；也可连接 LM Studio、Ollama 或云端服务，专业模式支持自定义 OpenAI 兼容接口。
 - **视觉笔记**：支持全局截图、标注、OCR、图片笔记，以及基于视频关键帧的画面要点分析。
 - **文件优先存储**：`~/Documents/Memozia/` 中的条目文件夹是权威数据源，SwiftData 用作索引，便于浏览、备份与恢复。
-- **多语言界面**：提供 21 个界面语言区域，可跟随系统语言，也可从应用菜单切换。
+- **多语言界面**：提供 21 个界面语言区域，可跟随系统语言，也可在「设置 → 关于」切换；转写和纪要语言在语音转写设置中选择。新用户默认进入普通模式，专业模式在「关于」中开启。
 
 ### 多语言支持现状
 
@@ -58,12 +58,12 @@ Memozia（聞墨集）是一款支援全流程本機處理的多語言原生 mac
 ### 核心功能
 
 - **可靠錄製**：同時錄製麥克風與系統音訊，透過分段寫入、當機復原與磁碟空間保護，降低長時間會議的資料遺失風險。
-- **本機語音智慧**：使用 WhisperKit 轉錄，使用 sherpa-onnx 進行講者分離，並支援聲紋辨識、繁簡正規化與自訂詞典校正。
+- **本機語音智慧**：macOS 26 以上可使用系統語音辨識，也支援 WhisperKit；使用 sherpa-onnx 進行講者分離。專業模式提供聲紋辨識與自訂詞典，中文轉錄支援繁簡正規化。
 - **從記錄到行動**：透過全域處理佇列依序執行轉錄、影片畫面分析、摘要與待辦事項擷取；寫入系統「提醒事項」前一律由使用者確認。
-- **彈性的模型連線**：支援使用者設定的 OpenAI 相容介面，也可連接 LM Studio、Ollama 等本機服務。
+- **彈性的模型連線**：內建 Qwen3.5-2B 本機處理入口，模型按需下載；也可連接 LM Studio、Ollama 或雲端服務，專業模式支援自訂 OpenAI 相容介面。
 - **視覺筆記**：支援全域截圖、標註、OCR、圖片筆記，以及根據影片關鍵影格產生畫面重點。
 - **檔案優先儲存**：`~/Documents/Memozia/` 中的項目資料夾是權威資料來源，SwiftData 作為索引，方便瀏覽、備份與復原。
-- **多語言介面**：提供 21 個介面語言區域，可跟隨系統語言，也可從 App 選單切換。
+- **多語言介面**：提供 21 個介面語言區域，可跟隨系統語言，也可在「設定 → 關於」切換；轉錄與摘要語言在語音設定中選擇。新使用者預設進入普通模式，專業模式在「關於」中啟用。
 
 ### 多語言支援現況
 
@@ -103,12 +103,12 @@ The project supports macOS 15 and later only. It does not include an iOS app or 
 ### Highlights
 
 - **Reliable capture**: Record microphone and system audio together, with segmented writes, crash recovery, and disk-space safeguards for long meetings.
-- **On-device speech intelligence**: Transcribe with WhisperKit, diarize with sherpa-onnx, and refine results with voiceprints, Chinese script normalization, and custom dictionaries.
+- **On-device speech intelligence**: Use system speech recognition on macOS 26+ or WhisperKit, with sherpa-onnx for speaker diarization and Chinese script normalization for Chinese transcripts. Pro mode adds voiceprints and custom dictionaries.
 - **From notes to action**: Run transcription, video analysis, summarization, and action-item extraction through a global processing queue. Writing to Reminders always requires user confirmation.
-- **Flexible model connections**: Use a user-configured OpenAI-compatible endpoint or connect to local services such as LM Studio and Ollama.
+- **Flexible model connections**: Run the built-in Qwen3.5-2B locally after downloading its model, connect LM Studio or Ollama, or choose a cloud provider. Pro mode also supports custom OpenAI-compatible endpoints.
 - **Visual notes**: Capture and annotate the screen, run OCR, create image notes, and analyze video keyframes for visual highlights.
 - **File-first storage**: Entry folders under `~/Documents/Memozia/` are the source of truth; SwiftData serves as an index for browsing, backup, and recovery.
-- **Multilingual interface**: Choose from 21 interface locales, follow the system language, or switch languages from the app menu.
+- **Multilingual interface**: Choose from 21 interface locales or follow the system language in Settings → About. Set transcription and summary languages in the speech settings. New users start in Normal mode; Pro mode is enabled in About.
 
 ### Multilingual Support Today
 
@@ -148,12 +148,12 @@ El proyecto solo es compatible con macOS 15 o posterior. No incluye una aplicaci
 ### Funciones principales
 
 - **Captura fiable**: graba a la vez el micrófono y el audio del sistema, con escritura por segmentos, recuperación tras fallos y protección del espacio en disco para reuniones largas.
-- **Procesamiento de voz en el dispositivo**: transcribe con WhisperKit, separa hablantes con sherpa-onnx y mejora los resultados mediante huellas de voz, normalización de caracteres chinos y diccionarios personalizados.
+- **Procesamiento de voz en el dispositivo**: usa el reconocimiento del sistema en macOS 26 o posterior, o WhisperKit, con separación de hablantes mediante sherpa-onnx y normalización de caracteres chinos. El modo profesional añade huellas de voz y diccionarios personalizados.
 - **De las notas a la acción**: ejecuta la transcripción, el análisis de vídeo, el resumen y la extracción de tareas mediante una cola global. Escribir en Recordatorios siempre requiere la confirmación del usuario.
-- **Conexiones flexibles con modelos**: utiliza un endpoint compatible con OpenAI configurado por el usuario o servicios locales como LM Studio y Ollama.
+- **Conexiones flexibles con modelos**: ejecuta el Qwen3.5-2B integrado tras descargar su modelo, conecta LM Studio u Ollama, o elige un proveedor en la nube. El modo profesional admite endpoints personalizados compatibles con OpenAI.
 - **Notas visuales**: captura y anota la pantalla, ejecuta OCR, crea notas con imágenes y analiza fotogramas clave de vídeo.
 - **Almacenamiento basado en archivos**: las carpetas de `~/Documents/Memozia/` son la fuente de verdad; SwiftData funciona como índice para facilitar la consulta, la copia de seguridad y la recuperación.
-- **Interfaz multilingüe**: ofrece 21 configuraciones regionales, puede seguir el idioma del sistema y permite cambiarlo desde el menú de la aplicación.
+- **Interfaz multilingüe**: ofrece 21 configuraciones regionales; elige el idioma o sigue el del sistema en Ajustes → Acerca de. Los idiomas de transcripción y resumen se eligen en los ajustes de voz. Los nuevos usuarios empiezan en modo normal; el modo profesional se activa en Acerca de.
 
 ### Estado actual del soporte multilingüe
 
@@ -193,12 +193,12 @@ Le projet prend uniquement en charge macOS 15 ou version ultérieure. Il ne comp
 ### Fonctionnalités principales
 
 - **Capture fiable** : enregistre simultanément le microphone et l’audio système, avec écriture segmentée, récupération après incident et protection de l’espace disque pour les longues réunions.
-- **Traitement vocal sur l’appareil** : transcrit avec WhisperKit, sépare les locuteurs avec sherpa-onnx et affine les résultats grâce aux empreintes vocales, à la normalisation des caractères chinois et aux dictionnaires personnalisés.
+- **Traitement vocal sur l’appareil** : utilise la reconnaissance du système à partir de macOS 26 ou WhisperKit, avec séparation des intervenants par sherpa-onnx et normalisation des caractères chinois. Le mode pro ajoute les empreintes vocales et les dictionnaires personnalisés.
 - **Des notes à l’action** : exécute la transcription, l’analyse vidéo, la synthèse et l’extraction des tâches via une file de traitement globale. L’écriture dans Rappels nécessite toujours la confirmation de l’utilisateur.
-- **Connexion flexible aux modèles** : utilise un endpoint compatible avec OpenAI configuré par l’utilisateur ou des services locaux tels que LM Studio et Ollama.
+- **Connexion flexible aux modèles** : exécute Qwen3.5-2B intégré après téléchargement du modèle, connecte LM Studio ou Ollama, ou utilise un fournisseur cloud. Le mode pro accepte aussi des points de terminaison personnalisés compatibles avec OpenAI.
 - **Notes visuelles** : capture et annote l’écran, effectue l’OCR, crée des notes illustrées et analyse les images clés des vidéos.
 - **Stockage fondé sur les fichiers** : les dossiers sous `~/Documents/Memozia/` constituent la source de vérité ; SwiftData sert d’index pour la consultation, la sauvegarde et la récupération.
-- **Interface multilingue** : propose 21 paramètres régionaux, peut suivre la langue du système et permet de changer de langue depuis le menu de l’application.
+- **Interface multilingue** : propose 21 paramètres régionaux, à choisir dans Réglages → À propos, ou suit la langue du système. Les langues de transcription et de résumé se règlent dans les paramètres vocaux. Les nouveaux utilisateurs commencent en mode normal ; le mode pro s’active dans À propos.
 
 ### État actuel de la prise en charge multilingue
 

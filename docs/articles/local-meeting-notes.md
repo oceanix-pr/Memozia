@@ -46,6 +46,6 @@ For a local-content check, finish all model downloads first, choose local transc
 - [Speaker diarization](../../Memozia/Services/SpeakerDiarizationService.swift)
 - [Endpoint construction](../../Memozia/Models/LLMConfig.swift) and [Ollama/LM Studio presets](../../Memozia/ViewModels/LLMPreset.swift)
 - [Summary requests](../../Memozia/Services/LLMService.swift)
-- [45-second app tour](../assets/demo/memozia-workflow.mp4), using prepared fictional results
+- [24-second interface slideshow](../assets/demo/memozia-workflow.mp4), using prepared fictional results
 
 中文要点：WhisperKit 负责本地转写，说话人分离另走 sherpa-onnx，总结由用户选择的模型服务完成。Ollama 预设填写本机地址和已安装模型名即可；先完成模型下载，再检查全本地内容处理。验证时重点核对人物、日期、决策和“尚未决定”的内容。

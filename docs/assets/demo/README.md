@@ -1,9 +1,9 @@
 # Memozia workflow media
 
-- `memozia-workflow.mp4`: 45-second, silent, 1600 × 1120 H.264 tour.
-- `memozia-workflow.gif`: compact inline preview of the same tour.
-- English app UI; captured from an isolated local Memozia development build.
+- `memozia-workflow.mp4`: 24-second, silent H.264 slideshow of the current English app interface.
+- `memozia-workflow.gif`: compact inline version of the same slideshow.
+- Four real macOS windows: workspace, transcript, summary and task review, each shown for six seconds.
 
-The app window is real. Meeting names, transcripts, summaries, speakers, and tasks are fictional fixtures. The tour opens the workspace, selects a prepared meeting, switches from transcript to summary, and scrolls to its editable tasks. It does not perform a new recording, run inference, write to Reminders, or measure processing speed.
+The windows are captured from the real app in Normal mode, using an isolated temporary workspace. Meeting names, transcripts, summaries, speakers and tasks are fictional fixtures; audio is silent. The slideshow does not perform a new recording, run inference, write to Reminders or measure processing speed.
 
-The README shows three real screenshots before the animated tour. Four-language stills are in `../screenshots/`. Non-Chinese screenshot interfaces use the Memozia brand without the Chinese subtitle.
+Ten-language stills are in `../screenshots/`: English, Simplified Chinese, Japanese, Korean, Spanish, French, Russian, Arabic, Thai and Vietnamese. Those READMEs use their corresponding locale, with a full-width summary image and linked transcript/task screenshots. The Malay README uses the English screenshots and labels their interface language explicitly. The optional slideshow is in a collapsible section. Capture instructions and fictional fixtures are in [../capture/](../capture/README.md).

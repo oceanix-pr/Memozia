@@ -50,6 +50,6 @@ The important engineering test is whether the app reports partial results accura
 - [Segment timeline](../../Memozia/Models/RecordingSegmentTimeline.swift)
 - [Local WhisperKit path](../../Memozia/Services/WhisperLocalService.swift) and [cloud upload splitting](../../Memozia/Services/WhisperAPIService.swift)
 - [Recovery tests](../../MemoziaTests/MicCaptureRecoveryTests.swift), [timeline tests](../../MemoziaTests/RecordingSegmentTimelineTests.swift), and [merge tests](../../MemoziaTests/RecordingMergeTests.swift)
-- [Actual app workflow tour](../assets/demo/memozia-workflow.mp4), with fictional meeting results
+- [Current interface slideshow](../assets/demo/memozia-workflow.mp4), with fictional meeting results
 
 中文要点：五分钟分片用于采集与落盘，不等于转写分块。恢复先检查可读性，必要时修复副本并保留问题原件；无法恢复未写入的声音。本地 WhisperKit 解码与云端 25 MiB 上传分块是另外两层逻辑。中断测试应使用独立开发工作区和虚构素材。
