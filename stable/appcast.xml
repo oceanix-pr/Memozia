@@ -3,37 +3,35 @@
     <channel>
         <title>Memozia</title>
         <item>
-            <title>9.9.2</title>
-            <pubDate>Thu, 03 Dec 2026 21:21:51 +0800</pubDate>
-            <sparkle:version>172</sparkle:version>
-            <sparkle:shortVersionString>9.9.2</sparkle:shortVersionString>
+            <title>9.9.3</title>
+            <pubDate>Thu, 03 Dec 2026 23:47:48 +0800</pubDate>
+            <sparkle:version>173</sparkle:version>
+            <sparkle:shortVersionString>9.9.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.2 (172)
+            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.3 (173)
 
-- Find recordings and notes in a more readable sidebar. Playback controls and transcript search adapt to narrow windows. A failed save now leaves the note draft open for retry.
-- Background jobs keep their approved model destination. An incomplete disk scan pauses processing, and the queue can recover from a valid backup when its main file is missing.
-- Text extracted locally from images and video frames follows the text privacy settings when sent to a remote model. This protection does not cover images or frames sent directly.
-- The preview package removes local build paths from the app and its helper, and excludes machine-specific extended attributes from the archive.
-- The main window and About page use the same rendered application icon as Finder and the Dock. Source builds use a pinned MLX package with the unused Hugging Face macro integration removed.
+- Use **Settings → Speech-to-Text → Language Settings** to choose transcription language, Chinese script, and summary language. Standard and Pro share these settings. The duplicate controls in recording, video, note, and one-click views have been removed. New jobs use global choices; queued jobs keep their saved snapshot.
+- Fixed sidebar rows retaining old text and icons after new entries were added. Search, selection, and month expansion remain outside the refreshed native list.
+- Restored the complete application icon, including its margins, folded corner, and shadow. Finder, Dock, the start view, and About use the same icon. Image metadata has been removed without changing pixels.
+- Replaced a personal directory path in an upstream test fixture with a neutral sample path; production model and parser code is unchanged.
 
 This Apple Silicon preview requires macOS 15 or later. It uses ad hoc signing and Hardened Runtime. Apple has not notarized this build. Sparkle verifies the ZIP with Ed25519. In Memozia 9.7.0 or later, choose **Check for Updates**. For a first installation, unzip the download and copy `Memozia.app` to Applications.
 
-Validation covered the macOS unit suite with 607 passes and 16 environment-gated skips, five isolated storage-boundary tests, the library search and draft-retention UI test, the isolated launch smoke test, and five update-feed script tests. The shared UI launcher now uses a temporary home and the existing in-memory interface-test mode. Live recording, an installed-model inference run, and an in-place upgrade with system permission retention remain outside this release's end-to-end checks.
+Validation covered 609 passing unit tests with 16 environment-gated skips, five isolated storage-boundary tests, five update-feed script tests, and an isolated launch smoke test. The arm64 Release build and embedded-framework verification passed. Interactive Language Settings automation could not complete in the available GUI session; shared-language persistence, mode resolution, and queued snapshots are covered by unit tests. Live recording, installed-model inference, and an in-place upgrade retaining system permissions remain outside the end-to-end checks.
 
 ## 中文
 
-- 侧栏更容易区分录音、视频和笔记。窄窗口下，播放控制和转写搜索会自动调整布局。新建笔记保存失败时，草稿留在编辑器里，可以直接重试。
-- 后台任务沿用发起时确认的模型服务。磁盘扫描不完整时会暂停处理，主队列文件缺失时可从有效备份恢复。
-- 图片和视频帧经本机 OCR 提取的文字，发送至远端模型时遵循文本隐私设置。直接发送的图片和视频帧不在文本脱敏范围内。
-- 安装包移除了主程序和辅助程序中的本机构建路径，并排除构建机器的扩展属性元数据。
-- 主窗口与关于页统一使用 Finder、Dock 中的应用图标。源码构建采用固定上游版本的 MLX 本地包，并移除未使用的 Hugging Face 宏集成。
+- 转写语言、中文字形和纪要语言统一在「设置 → 语音转写 → 语言设置」调整，普通与专业模式共用。录音、视频、笔记详情及一键处理预览不再重复提供语言选项。新任务使用全局设置，已入队任务保留原有快照。
+- 修复新增条目后侧栏残留旧文字和图标的叠影。列表刷新时，搜索、选中项及月份折叠状态由外层保留。
+- 恢复完整应用图标及其留白、折角和阴影，Finder、Dock、主界面与关于页统一使用同一图标。图片附加信息已清除，像素保持不变。
+- 上游测试样例中的一处个人目录路径已替换为中性路径；生产模型与解析器代码保持不变。
 
 本版为 Apple Silicon 未公证预览版，要求 macOS 15 或更高版本，使用临时签名并启用 Hardened Runtime。Sparkle 通过 Ed25519 验证更新包。9.7.0 及以上版本可在应用内检查更新。首次安装请解压 ZIP，将 `Memozia.app` 拷贝到「应用程序」。
 
-本次完整单元测试 607 项通过、16 项按环境条件跳过。另有 5 项独立存储边界测试、资料库搜索与草稿保留界面测试、隔离启动冒烟测试和 5 项更新源脚本测试通过。共用界面测试启动器已改用临时用户目录及现有内存测试模式。本次端到端检查尚未覆盖真实录音、已安装模型推理及保留系统权限的原位升级。
+本次 609 项单元测试通过，16 项按环境条件跳过；另有 5 项独立存储边界测试、5 项更新源脚本测试和隔离启动冒烟测试通过。arm64 Release 构建及嵌入框架校验通过。语言设置的交互自动化未能在当前 GUI 会话中完成；全局语言保存、模式解析及队列快照已由单元测试覆盖。本次端到端检查仍不覆盖真实录音、已安装模型推理，以及保留系统权限的原地升级。
 ]]></description>
-            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.2/Memozia-v9.9.2-172-arm64.zip" length="40227297" type="application/octet-stream" sparkle:edSignature="E1/8IT+hwBD58Y+ZIRR61YsC+tIIIRh6cpXrDc0bIxJqIH2Cr2jN35K9EeuvYdG3kQARNCTimGhZf0LJ6XbeCg=="/>
+            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.3/Memozia-v9.9.3-173-arm64.zip" length="38554453" type="application/octet-stream" sparkle:edSignature="rFQGej5W/5I6hI6iEGXTa3WHwAtjzdXL6PyoZoEXrm7u6BHWiltjJQufTr1f1S1VyrDYDu6meqhCZgCin9bLDg=="/>
         </item>
     </channel>
 </rss>
