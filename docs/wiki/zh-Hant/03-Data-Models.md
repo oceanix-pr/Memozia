@@ -196,7 +196,7 @@ enum TodoStatus: String { case pending, written, failed }   // 写入提醒事�
 
 `TodoItem` 結構：`id/title/notes?/url?/dueDate?/alarmOffsetMinutes?/priority/reminderIdentifier?/status/targetListID?`——id 是預設 UUID 字串，穩定用於去重；targetListID 為空時跟隨預設列表。
 
-`TodoDocument`：待辦集合的檔案持久化，序列化為錄音資料夾內 **`todos.json`（加密）**；提供儲存/解密讀取/刪除；寫入提醒事項後回填 `reminderIdentifier` 與 `status`，用於刪除錄音時清理提醒事項殘留（先於刪資料夾載入）。
+`TodoDocument`：待辦集合的檔案持久化，序列化為錄音資料夾內 **`todos.json`（加密）**；提供儲存/解密讀取/刪除；寫入提醒事項後回填 `reminderIdentifier` 與 `status`，用於去重、編輯及顯式刪除待辦時的同步。刪除來源錄音或快捷筆記時保留系統提醒事項。
 
 ## 8. ExportDocuments — 匯出文件
 

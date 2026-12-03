@@ -1,5 +1,41 @@
 import SwiftData
 import Foundation
+import CryptoKit
+
+/// 前台重试与后台恢复共用的目的地授权。只保存摘要，端点中的参数不会进入任务文件。
+struct LLMTaskApproval: Codable, Sendable, Equatable {
+    let configID: UUID
+    private let endpointFingerprint: String?
+
+    @MainActor
+    init(config: LLMConfig) {
+        configID = config.id
+        endpointFingerprint = config.chatCompletionsURL.map(Self.fingerprint)
+    }
+
+    @MainActor
+    func resolve(in context: ModelContext) throws -> LLMConfig {
+        let config: LLMConfig
+        if configID == BuiltInQwenModel.id {
+            config = .builtInQwen
+        } else {
+            let id = configID
+            var query = FetchDescriptor<LLMConfig>(predicate: #Predicate { $0.id == id })
+            query.fetchLimit = 1
+            guard let stored = try context.fetch(query).first else { throw BackgroundTaskFailureCode.missingLLMConfig }
+            config = stored
+        }
+        guard let endpointFingerprint,
+              config.chatCompletionsURL.map(Self.fingerprint) == endpointFingerprint else {
+            throw BackgroundTaskFailureCode.llmConfigChanged
+        }
+        return config
+    }
+
+    private static func fingerprint(_ url: URL) -> String {
+        SHA256.hash(data: Data(url.absoluteString.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
 
 /// 队列历史只保存条目与配置标识。每次执行（含重试）从当前存储取得模型和任务句柄。
 @MainActor
@@ -94,21 +130,9 @@ struct EntryProcessingSteps {
     }
 
     func processing(_ target: Target, _ operation: Operation, approved: LLMConfig) -> TaskCenter.Step {
-        let configID = approved.id
-        let endpoint = approved.chatCompletionsURL
+        let approval = LLMTaskApproval(config: approved)
         return step(operation.kind) { context, failure, active in
-            let config: LLMConfig
-            if configID == BuiltInQwenModel.id { config = .builtInQwen }
-            else {
-                var fetch = FetchDescriptor<LLMConfig>(predicate: #Predicate { $0.id == configID })
-                fetch.fetchLimit = 1
-                guard let stored = try context.fetch(fetch).first else { failure.code = .unknown; return .failed }
-                config = stored
-            }
-            guard config.chatCompletionsURL == endpoint else {
-                failure.code = .unknown
-                return .failed
-            }
+            let config = try approval.resolve(in: context)
             let output = try languages.get().output
             switch target {
             case .recording(let id):

@@ -23,6 +23,8 @@ struct TranscriptView: View {
     /// 试听指定时间区间回调（声纹标记弹窗的播放按钮），未提供或音频缺失时隐藏该按钮
     var onPlayRange: ((TimeInterval, TimeInterval) -> Void)? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var searchFocused: Bool
     @State private var searchText = ""
     /// 搜索当前定位的匹配段序号（在 matchedSegments 中循环）
     @State private var currentMatchIndex = 0
@@ -256,7 +258,7 @@ struct TranscriptView: View {
 
             Label("转写可能有误，请核对重要内容。", systemImage: "info.circle")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EntryColor.metadata)
                 .fixedSize(horizontal: false, vertical: true)
 
             // 搜索时高亮匹配内容，仍用 Markdown 渲染
@@ -297,7 +299,7 @@ struct TranscriptView: View {
                         }
                     }
                     .onChange(of: currentMatchIndex) { _, newValue in
-                        withAnimation {
+                        withAnimation(reduceMotion ? nil : .default) {
                             proxy.scrollTo("match-\(newValue)", anchor: .center)
                         }
                     }
@@ -306,7 +308,7 @@ struct TranscriptView: View {
                         // 防抖词只由 .task(id: searchText) 在 300ms 窗口后写入
                         // 搜索词变化：重置定位并滚回首个匹配
                         currentMatchIndex = 0
-                        withAnimation {
+                        withAnimation(reduceMotion ? nil : .default) {
                             proxy.scrollTo("match-0", anchor: .center)
                         }
                     }
@@ -358,119 +360,148 @@ struct TranscriptView: View {
     // MARK: - 底部操作栏（与 SummaryView 风格一致）
 
     private var bottomActionBar: some View {
-        HStack(spacing: 12) {
-            // 搜索框（左侧）：仅非编辑状态显示——编辑模式下的查找走 ⌘F（textFindReplace）
-            if !isEditing {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                    TextField("搜索转写内容...", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.caption)
-                    if !searchText.isEmpty {
-                        // 匹配计数 + 下一个匹配导航
-                        if !matchedSegments.isEmpty {
-                            Text("\(min(currentMatchIndex + 1, matchedSegments.count))/\(matchedSegments.count)")
-                                .font(.caption)
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-
-                            Button {
-                                currentMatchIndex = (currentMatchIndex + 1) % matchedSegments.count
-                            } label: {
-                                Label("下一个", systemImage: "chevron.down")
-                            }
-                            .controlSize(.small)
-                            .buttonStyle(.bordered)
-                            .help("定位到下一个匹配的段落")
-                        }
-                        Button {
-                            searchText = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundStyle(.secondary)
-                                .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                        .help("清除搜索")
-                        // 纯图标按钮：与列表搜索框同一口径补语义标签
-                        .accessibilityLabel(Text("清除搜索"))
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .background(.quaternary.opacity(0.3))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-            }
-
-            Spacer()
-
+        Group {
             if isEditing {
-                Button {
-                    isEditing = false
-                    editDraft = ""
-                } label: {
-                    Label("取消", systemImage: "xmark")
-                }
-                .buttonStyle(.bordered)
-
-                Button {
-                    saveEdit()
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "checkmark")
-                        Text("保存")
+                HStack(spacing: 10) {
+                    Spacer(minLength: 0)
+                    Button {
+                        isEditing = false
+                        editDraft = ""
+                    } label: {
+                        Label("取消", systemImage: "xmark")
                     }
-                    .fontWeight(.medium)
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        saveEdit()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "checkmark")
+                            Text("保存")
+                        }
+                        .fontWeight(.medium)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(editDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             } else {
-                // 转写按钮固定在复制/编辑之前；编辑模式下复制/编辑切换为取消/保存，
-                // 转写按钮同步隐藏，避免编辑中误触重转丢失草稿
-                transcribeActionButton
-
-                // 声纹标记：仅在有说话人标注且提供了回调时显示
-                if onMarkVoiceprint != nil && !distinctSpeakers.isEmpty {
-                    Button {
-                        showVoiceprintSheet = true
-                    } label: {
-                        Label("声纹", systemImage: "person.wave.2")
+                // 给搜索词和匹配计数留出空间。避免窗口变窄时按钮只剩半个字。
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) {
+                        searchField.frame(idealWidth: 230)
+                        readingActions.fixedSize()
                     }
-                    .buttonStyle(.bordered)
-                    .help("把说话人标记为真实姓名，下次转写自动识别")
-                }
-
-                Button {
-                    // 与编辑按钮一致：复制带说话人与时间段的 Markdown（优先用已构建结果，
-                    // 避免点击时再次全量解密）
-                    copyToClipboard(transcriptMarkdownText.isEmpty
-                        ? recording.transcriptMarkdown
-                        : transcriptMarkdownText)
-                } label: {
-                    Label("复制", systemImage: "doc.on.doc")
-                }
-                .buttonStyle(.bordered)
-
-                if allowsEditing {
-                    Button {
-                        // 优先用已构建的 Markdown，避免点击时再次全量解密
-                        editDraft = transcriptMarkdownText.isEmpty
-                            ? recording.transcriptMarkdown
-                            : transcriptMarkdownText
-                        isEditing = true
-                    } label: {
-                        Label("编辑", systemImage: "pencil")
+                    VStack(alignment: .trailing, spacing: 8) {
+                        searchField
+                        ViewThatFits(in: .horizontal) {
+                            readingActions.fixedSize()
+                            readingActions.labelStyle(.iconOnly)
+                        }
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(transcriptBlocks == nil && isBuildingTranscript)
                 }
             }
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
         .background(.bar)
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(EntryColor.metadata)
+                .accessibilityHidden(true)
+            TextField("搜索转写内容...", text: $searchText)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onSubmit(advanceMatch)
+                .onExitCommand {
+                    if searchText.isEmpty { searchFocused = false }
+                    else { searchText = "" }
+                }
+            if !searchText.isEmpty {
+                let count = matchedSegments.count
+                if count > 0, !debouncedSearchText.isEmpty {
+                    Text("\(min(currentMatchIndex + 1, count))/\(count)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(EntryColor.metadata)
+                        .fixedSize()
+                    Button(action: advanceMatch) {
+                        EntryActionIcon("下一个", systemImage: "chevron.down")
+                    }
+                    .help("定位到下一个匹配的段落")
+                }
+                Button {
+                    searchText = ""
+                    searchFocused = true
+                } label: {
+                    EntryActionIcon("清除搜索", systemImage: "xmark.circle.fill")
+                }
+                .help("清除搜索")
+            }
+        }
+        .buttonStyle(.borderless)
+        .font(.body)
+        .padding(.leading, 9)
+        .padding(.trailing, searchText.isEmpty ? 9 : 3)
+        .frame(minHeight: 32)
+        .background(.background, in: RoundedRectangle(cornerRadius: 8))
+        .overlay {
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(searchFocused ? Color.accentColor : Color.secondary,
+                              lineWidth: searchFocused ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func advanceMatch() {
+        let count = matchedSegments.count
+        guard count > 0, !debouncedSearchText.isEmpty else { return }
+        currentMatchIndex = (currentMatchIndex + 1) % count
+    }
+
+    private var readingActions: some View {
+        HStack(spacing: 8) {
+            transcribeActionButton
+
+            // 声纹标记：仅在有说话人标注且提供了回调时显示
+            if onMarkVoiceprint != nil && !distinctSpeakers.isEmpty {
+                Button {
+                    showVoiceprintSheet = true
+                } label: {
+                    Label("声纹", systemImage: "person.wave.2")
+                }
+                .buttonStyle(.bordered)
+                .help("把说话人标记为真实姓名，下次转写自动识别")
+            }
+
+            Button {
+                // 与编辑按钮一致：复制带说话人与时间段的 Markdown（优先用已构建结果，
+                // 避免点击时再次全量解密）
+                copyToClipboard(transcriptMarkdownText.isEmpty
+                    ? recording.transcriptMarkdown
+                    : transcriptMarkdownText)
+            } label: {
+                Label("复制", systemImage: "doc.on.doc")
+            }
+            .buttonStyle(.bordered)
+            .help("复制")
+
+            if allowsEditing {
+                Button {
+                    // 优先用已构建的 Markdown，避免点击时再次全量解密
+                    editDraft = transcriptMarkdownText.isEmpty
+                        ? recording.transcriptMarkdown
+                        : transcriptMarkdownText
+                    isEditing = true
+                } label: {
+                    Label("编辑", systemImage: "pencil")
+                }
+                .buttonStyle(.bordered)
+                .disabled(transcriptBlocks == nil && isBuildingTranscript)
+                .help("编辑")
+            }
+        }
     }
 
     // MARK: - 处理中视图

@@ -36,13 +36,15 @@ macOS 選單欄常駐控制中心（`NSStatusBar.system.statusItem`），在主�
 | `applyInterfaceLanguage(_:)` | 語言切換：空 = 跟隨系統（清 AppleLanguages）；寫偏好後詢問重啟 |
 | `availableLanguages` | 語言清單見原始碼與本地化資源，選單顯示各語言自稱 |
 
-狀態圖示：使用 [MemoziaMenuBar.symbolset](../../../Memozia/Resources/Assets.xcassets/MemoziaMenuBar.symbolset) 中的自定義 SF Symbol（03「折角紙頁 + 聲波」的單色線稿，Regular 字重，提供 Small / Medium / Large 三種比例），以 18pt 單色模板顯示。`MenuBarController.menuBarImage` 快取影象，`isTemplate = true` 讓系統適配深淺色、高亮與對比度；資源缺失時記錄錯誤並回退到系統波形圖示。錄音狀態由選單項文字表達（錄音中／錄屏中／靜音），錄屏時切換項顯示「停止錄製」。PRD 的 FR-12.1 仍寫著隨狀態切換圖示形態，與當前固定圖示的實現有差異，本次保留現有狀態表達方式。
+狀態圖示：使用 [MemoziaMenuBar.symbolset](../../../Memozia/Resources/Assets.xcassets/MemoziaMenuBar.symbolset) 中的自定義 SF Symbol（A「柔角摺頁」單色線稿，Regular 字重，提供 Small / Medium / Large 三種比例），由 `MenuBarIconRenderer` 將可見筆畫按實際畫素邊界歸一化到 22pt 普通模板畫布，可見輪廓約 18pt，並快取 1×/2×/3× 表示。狀態按鈕僅顯示影象且不縮放，避免系統將字型基線再次用於狀態圖示排版；普通與高亮狀態均按可見畫素核對居中。`MenuBarController.menuBarImage` 快取影象，`isTemplate = true` 讓系統適配深淺色、高亮與對比度；資源缺失時記錄錯誤並回退到系統波形圖示。錄音狀態由選單項文字表達（錄音中／錄屏中／靜音），錄屏時切換項顯示「停止錄製」。PRD 的 FR-12.1 仍寫著隨狀態切換圖示形態，與當前固定圖示的實現有差異，本次保留現有狀態表達方式。
 
 ### 1.4 Dock 圖示顯隱
 
 `NSApp.setActivationPolicy(.regular / .accessory)` 切換；配合 AppDelegate 的 reopen/becomeActive 兜底（見 [02-整體架構](02-Architecture.md) §3）實現"點 Dock 圖示即可恢復"。
 
 紅色關閉按鈕仍只隱藏視窗。全屏時不能直接 `orderOut`，否則會留下沒有視窗的黑色全屏 Space；`HideOnCloseWindowDelegate` 等待進入/退出全屏動畫完成，在 `windowDidExitFullScreen` 後的主佇列下一輪隱藏，並繼續轉發 SwiftUI 原委託回撥。恢復視窗會取消待隱藏請求；退出全屏失敗時保留視窗並記錄錯誤，允許重試。
+
+macOS 應用的「幫助」選單同時提供使用幫助和「首次使用指引」。後者開啟獨立視窗，關閉後可再次從同一選單開啟。
 
 ## 2. GlobalHotkeyManager — 全域性熱鍵
 
@@ -107,7 +109,7 @@ extension MainActor {
 |------|------|----------|
 | 麥克風（NSMicrophoneUsageDescription） | 會議錄音 | TCC 彈窗 |
 | 語音識別（NSSpeechRecognitionUsageDescription） | 系統語音轉寫（macOS 26+） | 按功能請求 TCC 授權 |
-| 系統錄音 | 其他 App 播放的聲音（Core Audio tap） | 僅系統音訊與混合錄音按需申請 |
+| 系統錄音 | 其他應用播放的聲音（Core Audio tap） | 僅系統音訊與混合錄音按需申請 |
 | 螢幕錄製 | 截圖和錄屏（ScreenCaptureKit） | 首次截圖或錄屏時申請 |
 | 輔助功能（Accessibility） | AppMuteDetector AX 樹輪詢 | 系統設定 |
 | 提醒事項（NSRemindersUsageDescription） | 待辦寫入 EKReminder | TCC 彈窗 |

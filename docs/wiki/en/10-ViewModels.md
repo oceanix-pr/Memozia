@@ -72,7 +72,7 @@ The save retry addresses transient file-descriptor exhaustion immediately after 
 ### 1.6 Data management
 
 - **Import:** RootView drop handling and file picker, with extension and actual-media validation by `AudioImportValidator`.
-- **Delete:** Confirm single/bulk deletion, load `TodoDocument` before removing its folder, clean associated Reminders, remove disk data before the database record, and preserve the record if file removal fails.
+- **Delete:** Confirm single or bulk deletion. Load `TodoDocument`, remove disk data before the database record, and preserve the record when disk removal fails. Exported Apple Reminders remain available. An overlapping export keeps committed reminders and does not recreate a deleted source folder.
 - **Edit:** Segment text, speaker names/voiceprint registration, and transcript cache invalidation.
 - **Export:** Transcript/summary text documents through `ExportDocuments`; recording sharing through `NSSharingServicePicker` anchored to the main window. See [Views](11-Views.md) for Markdown/PDF export UI.
 
@@ -110,8 +110,8 @@ Notes without recording: text, image, or clipboard input, with AI summaries and 
 
 ### 3.2 Persistence
 
-- Load ordinary settings from UserDefaults; read the Whisper API key from Keychain through KeychainAccess.
-- Save edits immediately. API keys go to Keychain, never UserDefaults.
+- Load ordinary settings from UserDefaults. `WhisperAPIKeyStore` reads Keychain and distinguishes an existing key, an absent key, and a read failure. Read failures are visible.
+- Write a nonempty Whisper API key only after the user edits it. Empty input preserves the stored key. The explicit Clear API Key action deletes it. The store supports injected test doubles.
 - `makeSTTConfig(experience:)` and `makeRecordingConfig(experience:)` resolve saved settings through `EffectiveSettingsResolver` without rewriting Pro configuration.
 - `getActiveLLMConfig` falls back deterministically to the first remaining configuration if the saved ID is invalid. `setActiveLLMConfig` is the sole active-model mutation entry; settings and both detail-view pickers use it, persist the ID, and call `saveSettings`. Reopening an entry or restarting preserves one shared active selection.
 

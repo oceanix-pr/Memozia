@@ -7,6 +7,7 @@ enum BackgroundTaskFailureCode: String, Codable, Sendable, Error {
     case databaseReadFailed
     case processingFailed
     case missingLLMConfig
+    case llmConfigChanged
     case keychainUnavailable
     case cloudKeyMissing
 
@@ -16,6 +17,7 @@ enum BackgroundTaskFailureCode: String, Codable, Sendable, Error {
         case .databaseReadFailed:   return String(localized: "读取本地数据失败，稍后会自动重试。")
         case .processingFailed:     return String(localized: "处理失败（可能是模型或网络问题），稍后会自动重试。")
         case .missingLLMConfig:     return String(localized: "未找到可用的大模型配置，请在设置中检查。")
+        case .llmConfigChanged:     return String(localized: "模型服务地址已更改或缺少原授权，请重新发起任务。")
         case .keychainUnavailable:  return String(localized: "暂时无法读取密钥（钥匙串不可用），稍后会自动重试。")
         case .cloudKeyMissing:      return String(localized: "未配置云端转写密钥，请在设置中填写。")
         }
@@ -162,6 +164,8 @@ struct BackgroundTaskEntry: Codable, Sendable, Identifiable {
     /// 目标条目文件夹名（yyyyMMddHHmmss[-N]），worker 执行时据此从数据库 fetch
     let folderName: String
     var llmConfigID: UUID?
+    /// 缺少此字段的旧远端任务需由用户重新发起，避免恢复时改变数据接收方。
+    var llmApproval: LLMTaskApproval?
     var sttSnapshot: STTConfigSnapshot?
     /// 总结模板选择（true=会议总结，false=概要总结）：用户点按钮时随任务入队，
     /// 守护进程续跑不重新判定；旧队列条目缺字段解码为 nil → 条目持久化判定/文本分类兑底
@@ -182,6 +186,7 @@ struct BackgroundTaskEntry: Codable, Sendable, Identifiable {
         kind: BackgroundTaskKind,
         folderName: String,
         llmConfigID: UUID? = nil,
+        llmApproval: LLMTaskApproval? = nil,
         sttSnapshot: STTConfigSnapshot? = nil,
         isMeeting: Bool? = nil,
         outputLanguage: String? = nil,
@@ -191,6 +196,7 @@ struct BackgroundTaskEntry: Codable, Sendable, Identifiable {
         self.kind = kind
         self.folderName = folderName
         self.llmConfigID = llmConfigID
+        self.llmApproval = llmApproval
         self.sttSnapshot = sttSnapshot
         self.isMeeting = isMeeting
         self.outputLanguage = outputLanguage
@@ -290,10 +296,11 @@ enum BackgroundTaskQueue {
     }
 
     private static func readQueueFile(_ url: URL) -> QueueFileState {
-        guard FileManager.default.fileExists(atPath: url.path) else { return .absent }
         do {
             let data = try Data(contentsOf: url)
             return .loaded(try JSONDecoder().decode(BackgroundTaskQueueData.self, from: data))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return .absent
         } catch {
             return .corrupted(error)
         }
@@ -305,22 +312,28 @@ enum BackgroundTaskQueue {
         case .loaded(let data):
             return .loaded(data)
         case .absent:
-            if case .loaded(let backup) = readQueueFile(backupFileURL) {
+            switch readQueueFile(backupFileURL) {
+            case .loaded(let backup):
                 return .loaded(backup)
+            case .absent:
+                return .loaded(BackgroundTaskQueueData())
+            case .corrupted(let error):
+                return unavailable(error)
             }
-            return .loaded(BackgroundTaskQueueData())
         case .corrupted(let error):
             if case .loaded(let backup) = readQueueFile(backupFileURL) {
                 logger.error("后台任务队列主文件损坏，只读路径使用备份")
                 return .loaded(backup)
             }
-            let queueError = QueueFileError(
-                reason: "后台任务队列无法读取且无可用备份：\(error.localizedDescription)"
-            )
-            logger.fault("\(queueError.reason, privacy: .public)")
-            PersistenceReporting.reportSaveFailure(queueError)
-            return .unavailable(queueError)
+            return unavailable(error)
         }
+    }
+
+    private static func unavailable(_ error: any Error) -> ReadResult {
+        let queueError = QueueFileError(reason: "后台任务队列无法读取且无可用备份：\(error.localizedDescription)")
+        logger.fault("\(queueError.reason, privacy: .public)")
+        PersistenceReporting.reportSaveFailure(queueError)
+        return .unavailable(queueError)
     }
 
     /// 兼容诊断/测试的便捷读取；消费者必须使用 `readResult()` 判断错误。
@@ -425,6 +438,7 @@ enum BackgroundTaskQueue {
     /// - Returns: 本次改动是否已成功落盘
     @discardableResult
     private static func mutate(_ body: (inout BackgroundTaskQueueData) -> Bool) -> Bool {
+        guard capability.allowsContentMutation else { return false }
         guard let fd = acquireLock() else { return false }
         defer { releaseLock(fd) }
 
@@ -434,7 +448,16 @@ enum BackgroundTaskQueue {
         case .loaded(let loaded):
             data = loaded
         case .absent:
-            data = BackgroundTaskQueueData()
+            switch readQueueFile(backupFileURL) {
+            case .loaded(let backup):
+                data = backup
+                recoveredCorruption = true
+            case .absent:
+                data = BackgroundTaskQueueData()
+            case .corrupted(let error):
+                _ = unavailable(error)
+                return false
+            }
         case .corrupted(let error):
             guard let recovered = recoverFromCorruption(error) else { return false }
             data = recovered

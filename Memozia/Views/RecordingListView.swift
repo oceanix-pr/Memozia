@@ -7,21 +7,17 @@ struct RecordingListView: View {
     let quickNotes: [QuickNote]
     /// 多选绑定（Set）：macOS List 自动支持 ⌘点击/⇧点击范围选择
     @Binding var selectedListItems: Set<ListItem>
-    var onCreateQuickNote: () -> Void = {}
-    var onImportMedia: () -> Void = {}
     var onScreenshot: () -> Void = {}
     let onDeleteRecording: (AudioRecording) -> Void
     var onDeleteQuickNote: (QuickNote) -> Void = { _ in }
     let onRecordingTitleChange: (AudioRecording, String) -> Void
     var onQuickNoteTitleChange: (QuickNote, String) -> Void = { _, _ in }
-    /// 当前体验模式：列表工具栏只保留普通模式也支持的主链路入口。
     /// 捕获（截图/录屏统一会话）属专业能力，仅专业模式显示。
     var experience: AppExperience = .pro
     var showHiddenRecordings: Bool = false
     var allowsMultipleSelection: Bool = true
     /// P1-5: 编辑标题的条目 ID（替代 NotificationCenter 广播）
     @Binding var editingItemID: String?
-    var onRefresh: @MainActor () async -> Void = {}
     var isMeetingRecording: Bool = false
     var isMeetingRecordingStarting: Bool = false
     var isWaitingForRecordingPermission = false
@@ -30,6 +26,8 @@ struct RecordingListView: View {
     var onToggleMeetingRecording: () -> Void = {}
 
     @Environment(\.modelContext) private var modelContext
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var searchIndex = FullTextSearch.Index()
     @State private var searchText = ""
     /// P2-7: 防抖后的搜索文本
@@ -40,7 +38,6 @@ struct RecordingListView: View {
     @State private var isSearching = false
     /// 自定义搜索框焦点（⌘F 聚焦、Esc 清空/失焦）
     @FocusState private var searchFieldFocused: Bool
-    @State private var isRefreshing = false
     /// 过滤+排序+按月分组结果缓存：仅在输入（搜索/隐藏开关/数据源）变化时重算，
     /// 避免选中切换等无关 body 重算反复执行 O(n log n) 排序
     @State private var filteredGroups: [MonthGroup] = []
@@ -125,9 +122,10 @@ struct RecordingListView: View {
     }
 
     private func searchContents() async {
-        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if query.isEmpty {
+            // 无搜索时，列表由 onAppear 和数据变更监听负责更新。
+            guard isSearching || !debouncedSearchText.isEmpty else { return }
             searchHits = [:]
             searchUnreadable = 0
             debouncedSearchText = ""
@@ -135,6 +133,7 @@ struct RecordingListView: View {
             recomputeFilteredItems()
             return
         }
+        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
         isSearching = true
         do {
             let result = try await searchIndex.search(query, in: modelContext.container, includeHidden: showHiddenRecordings)
@@ -262,6 +261,13 @@ struct RecordingListView: View {
     var body: some View {
         VStack(spacing: 0) {
             searchField
+            if searchUnreadable > 0 && !searchText.isEmpty {
+                Label("部分内容无法读取，搜索结果可能不完整。", systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+            }
 
             // 合并列表（按月分组，分组可折叠）
             // List 内容提取为 listContent、分组行提取为 monthGroupRow：
@@ -271,6 +277,7 @@ struct RecordingListView: View {
             }
             // MonthGroup 的身份包含组内顺序，仅变动的 DisclosureGroup 需要重建。
             .listStyle(.sidebar)
+            .accessibilityLabel("录音与笔记")
             .contextMenu(forSelectionType: ListItem.self) { items in
                 contextMenuContent(items)
             }
@@ -282,18 +289,10 @@ struct RecordingListView: View {
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).receive(on: DispatchQueue.main)) { _ in
             if !searchText.isEmpty { searchRequest = UUID() }
         }
-        .safeAreaInset(edge: .bottom) {
-            if isSearching { ProgressView().controlSize(.small).padding(6) }
-            if searchUnreadable > 0 && !searchText.isEmpty {
-                Text("部分内容无法读取，搜索结果可能不完整。")
-                    .font(.caption).foregroundStyle(.secondary).padding(6)
-            }
-        }
         // 输入变化才重算列表；@Query 刷新带来的数组身份变化同样触发。
         // 注意：@Model 按身份判等，隐藏/取消隐藏等原地修改 isHidden 的操作不会改变
         // recordings/quickNotes 数组的判等结果，必须额外监听 isHidden 集合变化才能触发重算
         .onAppear { recomputeFilteredItems() }
-        .onChange(of: debouncedSearchText) { recomputeFilteredItems() }
         .onChange(of: showHiddenRecordings) { recomputeFilteredItems(); searchRequest = UUID() }
         .onChange(of: recordings) {
             recomputeFilteredItems()
@@ -337,19 +336,19 @@ struct RecordingListView: View {
 
     // MARK: - 搜索框
 
-    /// 自定义搜索框（方案 B）：钉在列表顶部，替代系统 `.searchable`。
-    ///
-    /// 外观走 macOS 26+ 的 Liquid Glass（`glassEffect`），旧系统回退为半透明填充，
-    /// 详见 `searchFieldSurface`。原 `.searchable` 在 macOS 会并入窗口工具栏
-    /// （与右上角按钮同区），现改为侧栏顶部独立搜索条；过滤/防抖/重建等既有逻辑
-    /// 保持不变（见 body 中 `.task(id: searchText)`）。
-    @ViewBuilder
+    /// 搜索只过滤侧栏。保持 ⌘F 聚焦、Esc 先清空再退出，进度和错误就近显示。
     private var searchField: some View {
         searchFieldSurface
+            .overlay {
+                if searchFieldFocused || contrast == .increased {
+                    RoundedRectangle(cornerRadius: 10)
+                        .strokeBorder(searchFieldFocused ? Color.accentColor : .primary,
+                                      lineWidth: searchFieldFocused ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
+            }
             .padding(.horizontal, 10)
-            .padding(.top, 8)
-            .padding(.bottom, 4)
-            // Esc：有输入先清空，已空则退出焦点（对齐系统搜索框行为）
+            .padding(.vertical, 6)
             #if os(macOS)
             .onExitCommand {
                 if searchText.isEmpty {
@@ -359,75 +358,73 @@ struct RecordingListView: View {
                 }
             }
             #endif
-            // ⌘F 聚焦搜索框（替代 .searchable 自带的 ⌘F 入口）
-            .background(
-                Button("") { searchFieldFocused = true }
+            .background {
+                Button("查找") { searchFieldFocused = true }
                     .keyboardShortcut("f", modifiers: .command)
                     .frame(width: 0, height: 0)
                     .opacity(0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-            )
+            }
     }
 
-    /// 搜索框外观：
-    /// - macOS 26+（macOS 27 同款设计语言）用 Liquid Glass 悬浮玻璃面，
-    ///   `.interactive()` 让玻璃随指针/按压反馈；内边距在 `glassEffect` 之前给出，
-    ///   玻璃形态才会贴合内容尺寸。
-    /// - 旧系统回退为 `.quaternary` 半透明填充 + 圆角，保证外观不塌陷。
     @ViewBuilder
     private var searchFieldSurface: some View {
-        let content = searchFieldContent
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-        if #available(macOS 26.0, *) {
-            content.glassEffect(
-                .regular.interactive(),
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-            )
-        } else {
-            content
-                .background(.quaternary.opacity(0.3))
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-    }
-
-    /// 搜索框内容（放大镜 + 无边框输入 + 清除按钮），与 TranscriptView 搜索框一致
-    @ViewBuilder
-    private var searchFieldContent: some View {
-        HStack(spacing: 6) {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let content = HStack(spacing: 6) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-                .font(.caption)
-
-            TextField("搜索标题、原文、总结或待办", text: $searchText)
+                .accessibilityHidden(true)
+            TextField("", text: $searchText)
+                .accessibilityLabel("搜索标题、原文、总结或待办")
                 .accessibilityIdentifier("library.fullTextSearch")
+                .help("搜索标题、原文、总结或待办")
                 .textFieldStyle(.plain)
-                .font(.caption)
+                .background(alignment: .leading) {
+                    // 长译文和窄侧栏使用简短提示，完整搜索范围保留在悬停和朗读说明中。
+                    if searchText.isEmpty {
+                        ViewThatFits(in: .horizontal) {
+                            Text("搜索标题、原文、总结或待办").fixedSize()
+                            Text("查找")
+                        }
+                        .foregroundStyle(EntryColor.metadata)
+                        .padding(.leading, 2)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
+                }
                 .focused($searchFieldFocused)
                 .onSubmit { searchFieldFocused = false }
-
-            if !searchText.isEmpty {
-                Button {
-                    clearSearch()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(.secondary)
-                        .font(.caption)
-                }
-                .buttonStyle(.plain)
-                .help("清除搜索")
-                // 纯图标按钮：VoiceOver 只会读到 SF Symbol 名，需显式语义标签
-                .accessibilityLabel(Text("清除搜索"))
+            if isSearching {
+                ProgressView().controlSize(.small).accessibilityLabel("处理中")
             }
+            if !searchText.isEmpty {
+                Button(action: clearSearch) {
+                    Label("清除搜索", systemImage: "xmark.circle.fill")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("清除搜索")
+                .accessibilityIdentifier("library.clearSearch")
+            }
+        }
+        .font(.body)
+        .padding(.leading, 10)
+        .padding(.trailing, searchText.isEmpty ? 10 : 3)
+        .frame(minHeight: 34)
+
+        if #available(macOS 26.0, *), !reduceTransparency, contrast != .increased {
+            content.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            content.background(.background, in: shape)
         }
     }
 
-    /// 清空搜索并立即刷新（绕过 300ms 防抖，避免清除后仍短暂显示旧过滤结果）
     private func clearSearch() {
         searchText = ""
-        debouncedSearchText = ""
-        recomputeFilteredItems()
+        searchFieldFocused = true
     }
 
     /// List 内容：空状态或月份分组列表
@@ -435,14 +432,14 @@ struct RecordingListView: View {
     private var listContent: some View {
         if filteredGroups.isEmpty {
             if !hasVisibleItems {
-                ContentUnavailableView(
-                    "暂无条目",
-                    systemImage: "tray",
-                    description: Text("点击工具栏「笔记」新建快捷笔记，或点击「导入」添加音频和视频")
-                )
-                .listRowSeparator(.hidden)
-            } else {
-                ContentUnavailableView.search(text: searchText)
+                // 主要操作由详情区承载，侧栏避免重复一套空状态和操作指引。
+                Label("暂无条目", systemImage: "tray")
+                    .font(.body)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 8)
+                    .listRowSeparator(.hidden)
+            } else if !isSearching && !debouncedSearchText.isEmpty {
+                ContentUnavailableView.search(text: debouncedSearchText)
                     .listRowSeparator(.hidden)
             }
         } else {
@@ -467,7 +464,7 @@ struct RecordingListView: View {
                     .fontWeight(.semibold)
                 Spacer()
                 Text(group.items.count, format: .number)
-                    .font(.caption)
+                    .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -478,20 +475,23 @@ struct RecordingListView: View {
     /// 列表行（选中态 + tag + 双向滑动操作）。
     /// 单独提取为方法：避免 body 内 ForEach → 条件 → 修饰符链嵌套过深导致类型检查超时
     private func deletableRenamableRow(_ item: ListItem) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            listItemRow(item, isSelected: selectedListItems.contains(item))
-            if !debouncedSearchText.isEmpty, let hit = searchHits[item.folderName] {
-                Text(verbatim: hit.snippet).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                if let seconds = hit.seconds, case .recording(let recording) = item {
-                    Button {
-                        selectedListItems = [item]
-                        SourceNavigation.shared.request = .init(recordingID: recording.id, seconds: seconds)
-                    } label: {
-                        Label("定位原文", systemImage: "play.circle")
-                    }.buttonStyle(.borderless).font(.caption)
+        LibraryEntryRow(
+            item: item,
+            isSelected: selectedListItems.contains(item),
+            editingItemID: $editingItemID,
+            todoCount: todoIndex[item.folderName]?.totalCount ?? 0,
+            hit: debouncedSearchText.isEmpty ? nil : searchHits[item.folderName],
+            onRename: { newTitle in
+                switch item {
+                case .recording(let recording): onRecordingTitleChange(recording, newTitle)
+                case .quickNote(let note): onQuickNoteTitleChange(note, newTitle)
                 }
+            },
+            onLocate: { request in
+                selectedListItems = [item]
+                SourceNavigation.shared.request = request
             }
-        }
+        )
             .tag(item)
             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) {
@@ -508,32 +508,6 @@ struct RecordingListView: View {
                 }
                 .tint(.blue)
             }
-    }
-
-    @ViewBuilder
-    private func listItemRow(_ item: ListItem, isSelected: Bool) -> some View {
-        switch item {
-        case .recording(let recording):
-            RecordingRowView(
-                recording: recording,
-                isSelected: isSelected,
-                isEditing: editingItemID == item.id,
-                todoItemCount: todoIndex[recording.folderName]?.totalCount ?? 0,
-                onTitleChange: onRecordingTitleChange,
-                onStartEditing: { editingItemID = item.id },
-                onEditingFinished: { editingItemID = nil }
-            )
-        case .quickNote(let note):
-            QuickNoteRowView(
-                note: note,
-                isSelected: isSelected,
-                isEditing: editingItemID == item.id,
-                todoItemCount: todoIndex[note.folderName]?.totalCount ?? 0,
-                onTitleChange: onQuickNoteTitleChange,
-                onStartEditing: { editingItemID = item.id },
-                onEditingFinished: { editingItemID = nil }
-            )
-        }
     }
 
     // MARK: - 删除
@@ -592,52 +566,6 @@ struct RecordingListView: View {
             }
         }
         #endif
-
-        // 媒体导入独立于快捷笔记，让视频理解的起点可直接发现
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                onImportMedia()
-            } label: {
-                Label("导入", systemImage: "square.and.arrow.down")
-            }
-            .controlSize(.large)
-            .help("导入音频或视频（m4a / mp3 / wav / mp4 / mov / m4v）")
-        }
-
-        // 新建快捷笔记按钮
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                onCreateQuickNote()
-            } label: {
-                Label("笔记", systemImage: "text.pad.header.badge.plus")
-            }
-            .controlSize(.large)
-            .help("新建快捷笔记")
-        }
-
-        // 刷新按钮：同步（含崩溃恢复）期间真实转圈，替代原先 0.6s 假禁用
-        ToolbarItem(placement: .primaryAction) {
-            Button {
-                guard !isRefreshing else { return }
-                isRefreshing = true
-                Task {
-                    await onRefresh()
-                    isRefreshing = false
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    if isRefreshing {
-                        ProgressView()
-                            .controlSize(.mini)
-                    }
-                    Label(isRefreshing ? "同步中…" : "刷新",
-                          systemImage: "arrow.trianglehead.2.clockwise.rotate.90")
-                }
-            }
-            .controlSize(.large)
-            .help(isRefreshing ? "正在同步磁盘与数据库" : "重新加载列表")
-            .disabled(isRefreshing)
-        }
     }
 }
 
@@ -755,320 +683,232 @@ enum TodoCountIndex {
     }
 }
 
-// MARK: - 条目类型配色
+// MARK: - 条目外观
 
-extension AudioRecording.MediaKind {
-    /// 列表图标配色：录音红、录屏蓝（与同列表的图片笔记金、文字笔记浅紫错开，提升区分度）。
-    /// 仅表达展示层的颜色，类型判据仍集中在 `AudioRecording.mediaKind`
-    var tintColor: Color {
+/// 侧栏和详情共用的颜色。选中或增强对比度时用系统前景色，保留符号区分类型。
+struct EntryColor: ShapeStyle {
+    let light: UInt32
+    let dark: UInt32
+
+    static let audio = Self(light: 0xAE381C, dark: 0xFF9575)
+    static let video = Self(light: 0x155B9B, dark: 0x81C0FF)
+    static let image = Self(light: 0x854E08, dark: 0xFFC56C)
+    static let text = Self(light: 0x6848A5, dark: 0xC6A4FF)
+    static let metadata = Self(light: 0x535961, dark: 0xC0C6CE)
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        guard environment.colorSchemeContrast != .increased else { return .primary }
+        let rgb = environment.colorScheme == .dark ? dark : light
+        return Color(.sRGB, red: Double(rgb >> 16) / 255,
+                     green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+    }
+}
+
+struct EntryIcon: View {
+    let item: ListItem
+    var isSelected = false
+
+    private var style: (symbol: String, color: EntryColor) {
+        switch item {
+        case .recording(let recording):
+            let kind = recording.mediaKind
+            return (kind.iconName, kind == .audio ? .audio : .video)
+        case .quickNote(let note):
+            return note.isImageNote ? ("photo.fill", .image) : ("text.bubble.fill", .text)
+        }
+    }
+
+    var body: some View {
+        let style = style
+        Image(systemName: style.symbol)
+            .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(style.color))
+            .accessibilityHidden(true)
+    }
+}
+
+/// 一行保留一个处理状态。待办计数是已提取的总条数，不代表已完成或已写入提醒事项。
+enum LibraryRowStatus: Equatable {
+    case pending, processing, failed, summarized, todos(Int)
+
+    static func resolve(transcription: TranscriptionStatus?, hasSummary: Bool, todoCount: Int) -> Self? {
+        switch transcription {
+        case .pending: return .pending
+        case .processing: return .processing
+        case .failed: return .failed
+        case .completed, nil:
+            if todoCount > 0 { return .todos(todoCount) }
+            return hasSummary ? .summarized : nil
+        }
+    }
+
+    var title: String {
         switch self {
-        case .audio:           return .red
-        case .screenRecording: return .blue
+        case .pending: String(localized: "未转写")
+        case .processing: String(localized: "转写中")
+        case .failed: String(localized: "转写失败")
+        case .summarized: String(localized: "已总结")
+        case .todos(let count): String(localized: "已拆待办") + " " + count.formatted()
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .pending: "clock"
+        case .processing: "waveform"
+        case .failed: "exclamationmark.triangle.fill"
+        case .summarized: "doc.text"
+        case .todos: "checklist"
         }
     }
 }
 
-/// 图片笔记行首图标配色：金黄（略浅，浅色底上对比更足）
-private let imageNoteTintColor = Color(red: 0.80, green: 0.62, blue: 0.14)
-
-/// 文字笔记行首图标配色：浅紫
-private let textNoteTintColor = Color(red: 0.66, green: 0.51, blue: 0.88)
-
-// MARK: - 录音行视图
-struct RecordingRowView: View {
-    let recording: AudioRecording
-    /// 当前行是否选中（选中态行底色为系统强调色，图标/标签需提亮保证可读）
+private struct LibraryEntryRow: View {
+    let item: ListItem
     let isSelected: Bool
-    /// P1-5: 由父视图驱动编辑状态，替代 NotificationCenter 订阅
-    let isEditing: Bool
-    /// 已拆出的待办条数（0 = 未拆待办；来自列表级内存索引，文件为权威源）
-    let todoItemCount: Int
-    let onTitleChange: (AudioRecording, String) -> Void
-    let onStartEditing: () -> Void
-    let onEditingFinished: () -> Void
+    @Binding var editingItemID: String?
+    let todoCount: Int
+    let hit: FullTextSearch.Hit?
+    let onRename: (String) -> Void
+    let onLocate: (SourceNavigation.Request) -> Void
+    @State private var draft = ""
+    @FocusState private var editing: Bool
 
-    @State private var titleDraft = ""
-    @FocusState private var titleFieldFocused: Bool
+    private var metadataStyle: AnyShapeStyle {
+        isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(EntryColor.metadata)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                // 录音类条目按类型着色、形状区分（不随转写状态变化）：
-                // 红色波形 = 纯录音，蓝色显示器 = 录屏（含导入视频）
-                //（类型判据集中在 AudioRecording.mediaKind：清理原视频后类型仍成立）
-                Image(systemName: recording.mediaKind.iconName)
-                    .foregroundStyle(recording.mediaKind.tintColor.adaptedForSelection(isSelected))
-                    .opacity(recording.isHidden ? 0.5 : 1.0)
-                    .font(.subheadline)
-                    .accessibilityHidden(true)
-
-                if isEditing {
-                    TextField("标题", text: $titleDraft, onCommit: commitTitle)
-                        .textFieldStyle(.plain)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .focused($titleFieldFocused)
-                        .onAppear {
-                            titleDraft = recording.fileName
-                            titleFieldFocused = true
-                        }
+        HStack(alignment: .top, spacing: 8) {
+            EntryIcon(item: item, isSelected: isSelected)
+                .font(.title3)
+                .frame(width: 20, height: 20)
+            VStack(alignment: .leading, spacing: 4) {
+                if editingItemID == item.id {
+                    titleEditor
                 } else {
-                    Text(recording.fileName)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .lineLimit(1)
-                        .onTapGesture(count: 2) {
-                            onStartEditing()
+                    switch item {
+                    case .recording(let recording):
+                        let status = LibraryRowStatus.resolve(
+                            transcription: recording.transcriptionStatus,
+                            hasSummary: recording.transcriptionStatus == .completed && todoCount == 0
+                                && !recording.decryptedSummary.isEmpty, todoCount: todoCount
+                        )
+                        let type = recording.mediaKind == .audio ? String(localized: "录音") : String(localized: "录屏")
+                        let label = String(format: String(localized: "%@ %@，时长 %@，状态 %@，创建于 %@"),
+                                           type, item.title, recording.formattedDuration,
+                                           status?.title ?? String(localized: "已转写"), timestamp)
+                        rowContent(status: status, duration: recording.formattedDuration, label: label)
+                    case .quickNote(let note):
+                        let summarized = !note.decryptedSummaryText.isEmpty
+                        let status = LibraryRowStatus.resolve(transcription: nil, hasSummary: summarized, todoCount: todoCount)
+                        let type = note.isImageNote ? String(localized: "图片笔记") : String(localized: "文字笔记")
+                        let summary = summarized ? String(localized: "已总结") : String(localized: "未总结")
+                        let state = todoCount > 0
+                            ? String(format: String(localized: "已拆待办 %lld 条，%@"), todoCount, summary) : summary
+                        let label = String(format: String(localized: "%@ %@，%@，创建于 %@"), type, item.title, state, timestamp)
+                        rowContent(status: status, duration: nil, label: label)
+                    }
+                }
+                if let hit {
+                    Text(verbatim: hit.snippet)
+                        .font(.callout)
+                        .foregroundStyle(metadataStyle)
+                        .lineLimit(2)
+                    if let seconds = hit.seconds, case .recording(let recording) = item {
+                        Button {
+                            onLocate(.init(recordingID: recording.id, seconds: seconds))
+                        } label: {
+                            Label("定位原文", systemImage: "play.circle")
+                            Text(verbatim: seconds.formattedAsDuration()).monospacedDigit()
                         }
-                    Image(systemName: "pencil")
-                        .font(.system(size: 8))
-                        .foregroundStyle(.tertiary)
-                        .opacity(0.6)
-                    if recording.isHidden {
-                        Image(systemName: "eye.slash")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                        .buttonStyle(.borderless)
+                        .font(.callout)
                     }
                 }
             }
+        }
+        .padding(.vertical, 5)
+    }
 
-            HStack(spacing: 6) {
-                statusLabel
+    private var timestamp: String { DateFormatters.listRowTimestamp.string(from: item.createdAt) }
 
-                Label(recording.formattedDuration, systemImage: "clock")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-
-                Spacer()
-
-                Text(recording.createdAt, format: .dateTime.month().day().hour().minute())
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+    private var titleEditor: some View {
+        TextField("标题", text: $draft)
+            .font(.body.weight(.medium))
+            .textFieldStyle(.roundedBorder)
+            .focused($editing)
+            .onAppear {
+                draft = item.title
+                editing = true
             }
+            .onSubmit {
+                let title = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !title.isEmpty && title != item.title { onRename(title) }
+                editingItemID = nil
+            }
+            .onExitCommand { editingItemID = nil }
+    }
+
+    private func rowContent(status: LibraryRowStatus?, duration: String?, label: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
+                Text(item.title)
+                    .font(.body.weight(.medium))
+                    .lineLimit(1)
+                    .help(item.title)
+                    .onTapGesture(count: 2) { editingItemID = item.id }
+                if item.isHidden {
+                    Image(systemName: "eye.slash").font(.callout)
+                }
+            }
+            .foregroundStyle(item.isHidden ? metadataStyle : AnyShapeStyle(.primary))
+            HStack(spacing: 8) {
+                if let status {
+                    statusLabel(status)
+                }
+                if let duration {
+                    Text(duration).monospacedDigit().fixedSize()
+                } else if hit == nil, case .quickNote(let note) = item {
+                    let content = note.decryptedTextContent
+                    let preview = content.isEmpty && note.isImageNote ? note.decryptedOcrText : content
+                    if !preview.isEmpty {
+                        Text(verbatim: String(preview.prefix(20))).lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    Text(item.createdAt, format: .dateTime.month().day().hour().minute())
+                    Text(item.createdAt, format: .dateTime.month(.defaultDigits).day())
+                }
+                .lineLimit(1)
+                .layoutPriority(1)
+                .help(timestamp)
+            }
+            .font(.subheadline)
+            .foregroundStyle(metadataStyle)
         }
-        .foregroundStyle(recording.isHidden ? .secondary : .primary)
-        .padding(.vertical, 3)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint("双击查看详情，双击标题可编辑")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(item.isHidden ? Text("隐藏条目") : Text(verbatim: ""))
+        .accessibilityAction(named: Text("重命名")) { editingItemID = item.id }
     }
 
-    private func commitTitle() {
-        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty && trimmed != recording.fileName {
-            onTitleChange(recording, trimmed)
-        }
-        onEditingFinished()
-    }
-
-    private var accessibilityLabel: String {
-        let typeText = recording.mediaKind == .audio
-            ? String(localized: "录音")
-            : String(localized: "录屏")
-        // 视觉上已转写/未总结为默认态不占位，朗读仍保留完整状态语义
-        let statusText: String
-        switch recording.transcriptionStatus {
-        case .pending:    statusText = String(localized: "未转写")
-        case .processing: statusText = String(localized: "转写中")
-        case .completed:  statusText = todoItemCount > 0
-            ? String(localized: "已拆待办") + " \(todoItemCount)"
-            : (hasSummary ? String(localized: "已总结") : String(localized: "已转写"))
-        case .failed:     statusText = String(localized: "转写失败")
-        }
-        let dateString = DateFormatters.listRowTimestamp.string(from: recording.createdAt)
-        // 整句走本地化键：否则非中文界面的 VoiceOver 会把整行读成中文拼接串
-        return String(
-            format: String(localized: "%@ %@，时长 %@，状态 %@，创建于 %@"),
-            typeText, recording.fileName, recording.formattedDuration, statusText, dateString
-        )
-    }
-
-    /// 是否已生成总结（解密后非空视为已总结，兼容明文回退）
-    private var hasSummary: Bool {
-        !recording.decryptedSummary.isEmpty
-    }
-
-    /// 整合后的单一状态标签（每行最多一个，四类条目统一「价值深度链」）：
-    /// 失败 > 转写中 > 已拆待办 > 已总结 > 已转写（默认态不显示）> 未转写。
-    /// 「已拆待办」是价值管线的终点（内容 → 转写 → 总结 → 待办），
-    /// 为完成态过程标记而非待处理存量；撤销终点（删待办）后回退「已总结」。
-    /// 已拆待办/已总结均隐含已转写；未总结与已转写是常态，不占位
-    @ViewBuilder
-    private var statusLabel: some View {
-        switch recording.transcriptionStatus {
-        case .failed:
-            statusCapsule("失败", color: .red, isSelected: isSelected)
-        case .processing:
+    private func statusLabel(_ status: LibraryRowStatus) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                Image(systemName: status.symbol)
+                Text(status.title)
+            }
+            .fixedSize()
             HStack(spacing: 3) {
-                ProgressView()
-                    .controlSize(.mini)
-                Text("转写中")
-                    .font(.caption2)
+                Image(systemName: status.symbol)
+                if case .todos(let count) = status { Text(count, format: .number) }
             }
-            .foregroundStyle(Color.blue.adaptedForSelection(isSelected))
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(Color.blue.opacity(isSelected ? 0.4 : 0.1))
-            .clipShape(Capsule())
-        case .completed:
-            // 录音的待办仅能在总结之后生成，故有待办必已总结
-            if todoItemCount > 0 {
-                statusCapsule("已拆待办", color: .green, isSelected: isSelected)
-            } else if hasSummary {
-                statusCapsule("已总结", color: .green, isSelected: isSelected)
-            }
-        case .pending:
-            statusCapsule("未转写", color: .secondary, isSelected: isSelected)
+            .fixedSize()
         }
-    }
-}
-
-// MARK: - 快捷笔记行视图
-struct QuickNoteRowView: View {
-    let note: QuickNote
-    /// 当前行是否选中（选中态行底色为系统强调色，图标/标签需提亮保证可读）
-    let isSelected: Bool
-    /// P1-5: 由父视图驱动编辑状态
-    let isEditing: Bool
-    /// 已拆出的待办条数（0 = 未拆待办；来自列表级内存索引，文件为权威源）
-    let todoItemCount: Int
-    let onTitleChange: (QuickNote, String) -> Void
-    let onStartEditing: () -> Void
-    let onEditingFinished: () -> Void
-
-    @State private var titleDraft = ""
-    @FocusState private var titleFieldFocused: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 4) {
-                Image(systemName: note.isImageNote ? "photo.fill" : "text.bubble.fill")
-                    .foregroundStyle(
-                        (note.isImageNote ? imageNoteTintColor : textNoteTintColor)
-                            .adaptedForSelection(isSelected)
-                    )
-                    .opacity(note.isHidden ? 0.5 : 1.0)
-                    .font(.subheadline)
-                    .accessibilityHidden(true)
-
-                if isEditing {
-                    TextField("标题", text: $titleDraft, onCommit: commitTitle)
-                        .textFieldStyle(.plain)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .focused($titleFieldFocused)
-                        .onAppear {
-                            titleDraft = note.title
-                            titleFieldFocused = true
-                        }
-                } else {
-                    Text(note.title)
-                        .font(.subheadline)
-                        .fontWeight(.medium)
-                        .lineLimit(1)
-                        .onTapGesture(count: 2) {
-                            onStartEditing()
-                        }
-                    Image(systemName: "pencil")
-                        .font(.system(size: 8))
-                        .foregroundStyle(.tertiary)
-                        .opacity(0.6)
-                    if note.isHidden {
-                        Image(systemName: "eye.slash")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
-                }
-            }
-
-            HStack(spacing: 6) {
-                // 整合后的单一状态：类型已由行首图标表达（金 = 图片 / 浅紫 = 文字）。
-                // 笔记的待办与总结相互独立（待办直接拆自文字内容/图片 OCR，
-                // 不依赖总结），故按价值深度取最深者：已拆待办 > 已总结；
-                // 两者皆无时为默认态不占位。是否已总结的丢失信息由朗读补全
-                if todoItemCount > 0 {
-                    statusCapsule("已拆待办", color: .green, isSelected: isSelected)
-                } else if hasSummary {
-                    statusCapsule("已总结", color: .green, isSelected: isSelected)
-                }
-
-                // 文字预览（取前 20 字符）
-                if !note.decryptedTextContent.isEmpty {
-                    Text(note.decryptedTextContent.prefix(20))
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Text(note.createdAt, format: .dateTime.month().day().hour().minute())
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-        }
-        .foregroundStyle(note.isHidden ? .secondary : .primary)
-        .padding(.vertical, 3)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(accessibilityLabel)
-        .accessibilityHint("双击查看详情，双击标题可编辑")
-    }
-
-    private func commitTitle() {
-        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty && trimmed != note.title {
-            onTitleChange(note, trimmed)
-        }
-        onEditingFinished()
-    }
-
-    private var accessibilityLabel: String {
-        // 整句走本地化键：否则非中文界面的 VoiceOver 会把整行读成中文拼接串
-        // （与 RecordingRowView.accessibilityLabel 保持同一口径）
-        let typeText = note.isImageNote
-            ? String(localized: "图片笔记")
-            : String(localized: "文字笔记")
-        // 待办与总结相互独立，朗读同时给出两个维度（视觉上仅显示价值更深者）
-        let summaryText = hasSummary ? String(localized: "已总结") : String(localized: "未总结")
-        let statusText = todoItemCount > 0
-            ? String(format: String(localized: "已拆待办 %lld 条，%@"), todoItemCount, summaryText)
-            : summaryText
-        let dateString = DateFormatters.listRowTimestamp.string(from: note.createdAt)
-        return String(
-            format: String(localized: "%@ %@，%@，创建于 %@"),
-            typeText, note.title, statusText, dateString
-        )
-    }
-
-    /// 是否已生成总结（解密后非空视为已总结，兼容明文回退）
-    private var hasSummary: Bool {
-        !note.decryptedSummaryText.isEmpty
-    }
-}
-
-// MARK: - 列表行统一状态胶囊
-
-/// 四类条目（录音/录屏/图片/文字）共用的状态胶囊样式；
-/// 状态整合后每行最多显示一个（价值深度链规则见 RecordingRowView.statusLabel 注释）
-private func statusCapsule(_ text: LocalizedStringKey, color: Color, isSelected: Bool) -> some View {
-    Text(text)
-        .font(.caption2)
-        .foregroundStyle(color.adaptedForSelection(isSelected))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1)
-        .background(color.opacity(isSelected ? 0.4 : 0.1))
-        .clipShape(Capsule())
-}
-
-// MARK: - 选中态颜色适配
-
-extension Color {
-    /// 选中态颜色适配：不硬编码白色，而是交给系统默认前景色（.primary），
-    /// 由系统随选中行实际背景（聚焦强调色/失焦灰/半透明玻璃选区）自适应，
-    /// 与整行标题文字的 .primary 保持一致，避免白色在浅灰/玻璃选区上不可见
-    func adaptedForSelection(_ isSelected: Bool) -> Color {
-        guard isSelected else { return self }
-        return .primary
+        .fontWeight(.medium)
+        .foregroundStyle(status == .failed && !isSelected ? AnyShapeStyle(EntryColor.audio) : metadataStyle)
+        .help(status.title)
     }
 }
 
@@ -1076,73 +916,88 @@ extension Color {
 struct CreateQuickNoteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var textContent = ""
-    var onCreate: (String) -> Void
-    var onCreateFromImage: () -> Void
+    @State private var saveError: String?
+    @FocusState private var editorFocused: Bool
+    let onCreate: (String) -> String?
+    let onCreateFromClipboard: () -> String?
 
     var body: some View {
-        VStack(spacing: 16) {
-            // 标题
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("新建快捷笔记")
-                    .font(.headline)
+                Label("新建快捷笔记", systemImage: "square.and.pencil")
+                    .font(.title2.weight(.semibold))
                 Spacer()
-                Button("取消") { dismiss() }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                Text("\(textContent.count) 字")
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(EntryColor.metadata)
             }
 
-            // 文字输入区
-            VStack(alignment: .leading, spacing: 6) {
-                Label("粘贴通知文字或会议纪要", systemImage: "text.alignleft")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+            TextEditor(text: $textContent)
+                .font(.body)
+                .scrollContentBackground(.hidden)
+                .focused($editorFocused)
+                .accessibilityLabel("文字内容")
+                .accessibilityIdentifier("newNote.editor")
+                .frame(minHeight: 160)
+                .padding(10)
+                .background(.background, in: RoundedRectangle(cornerRadius: 8))
+                .overlay(alignment: .topLeading) {
+                    if textContent.isEmpty {
+                        Text("粘贴通知文字或会议纪要")
+                            .foregroundStyle(EntryColor.metadata)
+                            .padding(.horizontal, 15)
+                            .padding(.vertical, 10)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(editorFocused ? Color.accentColor : Color.secondary,
+                                      lineWidth: editorFocused ? 2 : 1)
+                        .allowsHitTesting(false)
+                }
 
-                TextEditor(text: $textContent)
-                    .font(.body)
-                    .frame(minHeight: 160)
-                    .padding(4)
-                    .background(.quaternary.opacity(0.3))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle")
+                    .accessibilityIdentifier("newNote.saveError")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
-                HStack {
-                    Spacer()
-                    Text("\(textContent.count) 字")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    clipboardAction.fixedSize()
+                    Spacer(minLength: 8)
+                    confirmationActions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    clipboardAction
+                    confirmationActions.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-
-            // 分隔线
-            HStack {
-                Rectangle().fill(.tertiary).frame(height: 1)
-                Text("或")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                Rectangle().fill(.tertiary).frame(height: 1)
-            }
-
-            // 从剪贴板创建图片笔记
-            Button {
-                onCreateFromImage()
-            } label: {
-                Label("从剪贴板粘贴图片", systemImage: "photo.on.clipboard")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-
-            Spacer()
-
-            // 创建按钮
-            Button {
-                onCreate(textContent)
-            } label: {
-                Text("创建笔记并拆解待办")
-                    .fontWeight(.medium)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(textContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(20)
+        .onAppear { editorFocused = true }
+    }
+
+    private var clipboardAction: some View {
+        Button("从剪贴板新建笔记", systemImage: "doc.on.clipboard") {
+            saveError = onCreateFromClipboard()
+        }
+        .buttonStyle(.borderless)
+        // 剪贴板入口会另建笔记并关闭面板，不应覆盖正在输入的草稿。
+        .disabled(!textContent.isEmpty)
+    }
+
+    private var confirmationActions: some View {
+        HStack(spacing: 8) {
+            Button("取消", role: .cancel) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button("保存") { saveError = onCreate(textContent) }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("newNote.save")
+                .disabled(textContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
     }
 }

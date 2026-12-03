@@ -66,7 +66,19 @@ enum UITestAppLauncher {
         line: UInt = #line
     ) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments.append("--ui-testing")
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Memozia-UI-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        } catch {
+            XCTFail("无法创建独立的界面测试目录", file: file, line: line)
+            return app
+        }
+        app.launchEnvironment["CFFIXED_USER_HOME"] = home.path
+        app.launchArguments += [
+            "--ui-testing", "--first-use-ui-test", "-ApplePersistenceIgnoreState", "YES",
+            "-hasAcceptedPrivacyPolicy", "YES", "-privacyPolicyVersion", "7.1"
+        ]
         if let language = configuration.language {
             app.launchArguments += ["-AppleLanguages", "(\(language.rawValue))"]
             app.launchArguments += ["-AppleLocale", language.localeIdentifier]

@@ -135,18 +135,22 @@ enum TodoExtractionService {
         imageData: Data,
         config: LLMConfigSnapshot,
         source: String,
+        piiEnabled: Bool = true,
         onProgress: @escaping @Sendable (Progress) -> Void = { _ in },
-        session: URLSession? = nil
+        session: URLSession? = nil,
+        recognizeText: @Sendable (Data) async throws -> String = { try await VisionOCRService.recognizeText(from: $0) }
     ) async throws -> TodoDocument {
         guard config.supportsVision else {
             // 不支持视觉：降级到 Vision OCR → 文本拆解
             logger.info("LLM 不支持视觉输入，降级到 Vision OCR")
-            let ocrText = try await VisionOCRService.recognizeText(from: imageData)
+            let ocrText = try await recognizeText(imageData)
             guard !ocrText.isEmpty else {
                 throw TodoExtractionError.emptyResult
             }
-            return try await extract(from: ocrText, config: config, source: source,
-                                     onProgress: onProgress, session: session)
+            let input = PIITextInput(ocrText, config: config, enabled: piiEnabled)
+            let document = try await extract(from: input.text, config: config, source: source,
+                piiScrubbed: input.wasScrubbed, onProgress: onProgress, session: session)
+            return PIIScrubService.restore(document, mapping: input.mapping)
         }
 
         // 图片同样服从独立端点策略，但不能宣称做了文本脱敏。

@@ -19,6 +19,8 @@ Package declarations live in [project.yml](../../../project.yml); retain the res
 
 The pre-build [fix_onnxruntime_framework.sh](../../../Scripts/fix_onnxruntime_framework.sh) repairs upstream framework layout (real directories where symlinks are required) and dynamic-library references. Without this, strict signing or launch can fail. The post-build verifier is mandatory; see [Build and Run](13-Build-and-Run.md).
 
+The built-in Qwen3.5-2B path uses `MLXVLM` and `MLXLMCommon` from `Vendor/mlx-swift-lm`. The local SPM package pins the upstream source and removes unused Hugging Face macro integration. Xcode macro authorization checks remain enabled. MLXSwift and other remote dependencies retain their `Package.resolved` pins. Both MLX packages use MIT licensing. Their Metal/native resources add application bytes. The roughly 1.75 GB quantized model downloads separately.
+
 ## 2. System frameworks
 
 | Framework | Usage |

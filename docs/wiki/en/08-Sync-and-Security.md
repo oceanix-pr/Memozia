@@ -23,13 +23,17 @@ The main reconciliation also validates tracks/durations before recovering crash-
 
 RootView's `LifecycleTasksModifier` serializes migration, stale-state reset, reconciliation, and queue recovery within a consent-keyed task. Only independent model prewarming may run concurrently. `MemoziaPrivacyPolicy.needsConsent(...)` combines consent and policy major version; do not scan user data before current consent. Withdrawal exits the app and returns to consent on relaunch. Encryption migration uses paged saves and a resumable cursor; long loops yield to keep UI responsive.
 
+Transient sessions pass `PersistenceCapability.readOnlyTransient` into migration and reconciliation. Legacy files can populate the in-memory index. Metadata repair, mirror repair, segment recovery, and migration cursors remain the writable owner's responsibility. Decryption reads existing keys and can try archived or legacy keys if the primary key is absent.
+
+`SyncResult.status` distinguishes complete, skipped, partial, and failed reconciliation. Unreadable month directories and entries produce disk or permission feedback. `canResumeTasks` requires complete reconciliation and a successful save. Worker consumption and manual retries check it first. A missing index entry does not discard a job when its folder still exists.
+
 ### 1.4 Reliability
 
 - `AudioRecording.createUniqueFolder(from:)` allocates with atomic mkdir and retries `-N` on collision. Never check then create or treat an already-existing folder as a new success.
 - Recheck `folderName` with `fetchLimit = 1` immediately before insertion, because a long concurrent scan may overlap import/manual refresh.
 - `EntryMirrorStore` coalesces consecutive transcript/summary/visual writes to the latest value, with one writer per target. Bounded `flush()` precedes worker spawning on exit. Report failures through PersistenceReporting.
 - Reconcile both ways: regenerate missing disk mirrors from populated database fields, or populate empty fields from existing mirrors. Fill missing content without overwriting existing content; ordinary entries need only a stat check.
-- Distinguish a missing queue from a damaged queue. Quarantine corruption as `.corrupt-<timestamp>`, try `.bak`, and notify the user. Failure to acquire flock fails the mutation without writing. Never overwrite the queue by treating a read failure as empty.
+- When the main queue is missing, reads and locked mutations recover from a valid `.bak`. A damaged backup remains untouched and blocks mutation. A damaged main queue is quarantined as `.corrupt-<timestamp>` and recovered from a valid backup with visible reporting. Lock failure stops mutation. Read failures never become an empty queue.
 - Read legacy 12/14-digit names after stripping collision suffixes, accept old flat storage, and prefer `meta.json` over legacy `title.txt`.
 - Use atomic file writes for metadata.
 
@@ -93,5 +97,5 @@ macOS may request permission to access historical Keychain items. This compatibi
 ## 4. Deletion protocol
 
 1. Confirm single or bulk deletion.
-2. Load dependent `TodoDocument` before removing its folder and clean associated EKReminder items.
+2. Load `TodoDocument` before removing its folder. Preserve exported Apple Reminders. If deletion overlaps an export, `EntryTodoEditor` keeps committed reminders and does not recreate the source folder.
 3. Remove the disk folder before the database record. If disk removal fails, preserve the record so the next reconciliation cannot resurrect an apparently deleted entry.

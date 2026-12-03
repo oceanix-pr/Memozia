@@ -143,7 +143,7 @@ struct SummaryView: View {
                     Text("生成于 \(generatedAt, format: .dateTime.hour().minute())")
                         .font(.caption)
                 }
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(EntryColor.metadata)
             }
 
             // Markdown 渲染的总结内容
@@ -226,13 +226,25 @@ struct SummaryView: View {
     // MARK: - 底部操作栏
 
     private var bottomActionBar: some View {
-        HStack(spacing: 12) {
-            SummaryHistoryButton(folder: recording.folderURL)
-            Spacer()
+        let summary = recording.decryptedSummary
+        return ViewThatFits(in: .horizontal) {
+            summaryActions(summary, spacing: 10)
+            summaryActions(summary, spacing: 5)
+                .labelStyle(.iconOnly)
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
 
-            // 会议/概要双按钮：模板由用户显式选择（不再自动判定），
-            // 已有总结时变为「重新生成会议/概要总结」
-            let summaryEmpty = recording.decryptedSummary.isEmpty
+    // 紧凑布局仍为两种总结保留不同的符号，避免重新生成时出现两个相同的箭头。
+    private func summaryActions(_ decryptedSummary: String, spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            SummaryHistoryButton(folder: recording.folderURL)
+                .help("总结历史")
+            Spacer(minLength: 0)
+
+            let summaryEmpty = decryptedSummary.isEmpty
             let summaryDisabled = recording.transcriptionStatus != .completed
                 || selectedLLMConfig == nil
                 || viewModel.isSummarizing
@@ -241,26 +253,22 @@ struct SummaryView: View {
                 Button {
                     generateSummary(asMeeting: true)
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: summaryEmpty ? "person.3.fill" : "arrow.clockwise")
-                        Text(summaryEmpty ? "会议总结" : "重新生成会议总结")
-                    }
-                    .fontWeight(.medium)
+                    Label(summaryEmpty ? "会议总结" : "重新生成会议总结", systemImage: "person.3.fill")
+                        .fontWeight(.medium)
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(summaryDisabled)
+                .help(summaryEmpty ? "会议总结" : "重新生成会议总结")
 
                 Button {
                     generateSummary(asMeeting: false)
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: summaryEmpty ? "text.justify" : "arrow.clockwise")
-                        Text(summaryEmpty ? "概要总结" : "重新生成概要总结")
-                    }
-                    .fontWeight(.medium)
+                    Label(summaryEmpty ? "概要总结" : "重新生成概要总结", systemImage: "text.justify")
+                        .fontWeight(.medium)
                 }
                 .buttonStyle(.bordered)
                 .disabled(summaryDisabled)
+                .help(summaryEmpty ? "概要总结" : "重新生成概要总结")
             } else {
                 Button {
                     generateSummary(asMeeting: nil)
@@ -273,17 +281,18 @@ struct SummaryView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(summaryDisabled)
+                .help(summaryEmpty ? "生成总结" : "重新生成总结")
             }
 
             // 复制按钮
-            let decryptedSummary = recording.decryptedSummary
-            if !decryptedSummary.isEmpty {
+            if !summaryEmpty {
                 Button {
                     copyToClipboard(decryptedSummary)
                 } label: {
                     Label("复制", systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.bordered)
+                .help("复制")
 
                 // 编辑按钮
                 if isProMode {
@@ -295,11 +304,9 @@ struct SummaryView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(isReadOnly)
+                    .help("编辑")
                 }
-            }
 
-            // 拆解为待办按钮（仅在总结非空、未在生成总结时可用）
-            if !recording.decryptedSummary.isEmpty {
                 Divider().frame(height: 18)
 
                 Button {
@@ -310,7 +317,7 @@ struct SummaryView: View {
                     Label("拆解待办", systemImage: "checklist")
                 }
                 .buttonStyle(.bordered)
-                .tint(.accentColor)
+                .help("拆解待办")
                 .disabled(
                     isReadOnly ||
                     selectedLLMConfig == nil ||
@@ -319,15 +326,13 @@ struct SummaryView: View {
                 )
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
-        .background(.bar)
     }
 
     // MARK: - 待办列表区域
 
     @ViewBuilder
     private var todoSection: some View {
+        let document = viewModel.currentTodoDocument(for: recording)
         VStack(alignment: .leading, spacing: 12) {
             // 标题行
             HStack(spacing: 6) {
@@ -343,7 +348,7 @@ struct SummaryView: View {
                     Text(viewModel.todoExtractionProgressText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if let doc = viewModel.currentTodoDocument(for: recording) {
+                } else if let doc = document {
                     let exportedCount = doc.items.filter { $0.status == .exported }.count
                     if exportedCount > 0 {
                         Text("已写入提醒事项 \(exportedCount)/\(doc.items.count)")
@@ -360,7 +365,12 @@ struct SummaryView: View {
                         editingTodoItem = nil
                         showTodoEdit = true
                     } label: {
-                        Image(systemName: "plus.circle")
+                        if document?.items.isEmpty == false {
+                            EntryActionIcon("手动新增待办", systemImage: "plus.circle")
+                        } else {
+                            Label("手动新增待办", systemImage: "plus.circle")
+                                .frame(minHeight: 28)
+                        }
                     }
                     .buttonStyle(.borderless)
                     .help("手动新增待办")
@@ -370,7 +380,7 @@ struct SummaryView: View {
 
                 // 写入提醒事项按钮
                 if !viewModel.isExtractingTodos,
-                   let doc = viewModel.currentTodoDocument(for: recording),
+                   let doc = document,
                    !doc.items.isEmpty {
                     let hasPending = doc.items.contains { $0.status != .exported }
                     if hasPending {
@@ -426,7 +436,7 @@ struct SummaryView: View {
             }
 
             // 待办列表
-            if let doc = viewModel.currentTodoDocument(for: recording) {
+            if let doc = document {
                 VStack(spacing: 6) {
                     ForEach(doc.items) { item in
                         TodoItemRow(
@@ -460,25 +470,14 @@ struct SummaryView: View {
 
                 if !doc.items.isEmpty {
                     Text("生成于 \(doc.generatedAt, format: .dateTime.hour().minute()) · 模型 \(doc.model)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.subheadline)
+                        .foregroundStyle(EntryColor.metadata)
 
                     // 手动创建的待办文档不属于模型生成内容。
                     if doc.source != "manual" {
                         AIContentDisclaimer()
                     }
                 }
-            } else if isProMode && !viewModel.isExtractingTodos {
-                // 空状态：无待办时提供手动新增入口
-                Button {
-                    editingTodoItem = nil
-                    showTodoEdit = true
-                } label: {
-                    Label("手动新增待办", systemImage: "plus.circle.dashed")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
             }
         }
     }

@@ -58,6 +58,11 @@ enum EncryptionService {
     /// - 后续运行从 Keychain 读取已有密钥，并缓存到内存
     /// - Keychain 读取失败时抛出错误而非静默创建新密钥（避免密钥轮换导致旧数据不可读）
     private static func getOrCreateKey() throws -> SymmetricKey {
+        guard let key = try loadKey(createIfMissing: true) else { throw EncryptionError.encryptionFailed }
+        return key
+    }
+
+    private static func loadKey(createIfMissing: Bool) throws -> SymmetricKey? {
         keyLock.lock()
         defer { keyLock.unlock() }
 
@@ -91,6 +96,7 @@ enum EncryptionService {
             throw EncryptionError.keychainReadFailed(error.localizedDescription)
         }
 
+        guard createIfMissing else { return nil }
         // Keychain 中不存在密钥（首次运行或全新安装），创建新密钥
         let newKey = SymmetricKey(size: .bits256)
         let keyData = newKey.withUnsafeBytes { Data($0) }
@@ -164,26 +170,24 @@ enum EncryptionService {
     /// 独立的读取闭包让兼容链路可以用随机测试密钥验证，无需访问用户 Keychain。
     static func openSealedData(
         _ combinedData: Data,
-        using key: SymmetricKey,
+        using key: SymmetricKey?,
         previousKey: () throws -> SymmetricKey? = { nil },
         legacyKey: () throws -> SymmetricKey?
     ) throws -> Data {
         let sealedBox = try AES.GCM.SealedBox(combined: combinedData)
-        do {
-            return try AES.GCM.open(sealedBox, using: key)
-        } catch CryptoKitError.authenticationFailure {
-            if let previous = try previousKey() {
-                do {
-                    return try AES.GCM.open(sealedBox, using: previous)
-                } catch CryptoKitError.authenticationFailure {
-                    // 原 Memozia 密钥不匹配时，继续尝试 Memonta 历史密钥。
-                }
-            }
-            guard let legacy = try legacyKey() else {
-                throw CryptoKitError.authenticationFailure
-            }
-            return try AES.GCM.open(sealedBox, using: legacy)
+        if let key {
+            do { return try AES.GCM.open(sealedBox, using: key) }
+            catch CryptoKitError.authenticationFailure { /* 尝试归档密钥。 */ }
         }
+        if let previous = try previousKey() {
+            do {
+                return try AES.GCM.open(sealedBox, using: previous)
+            } catch CryptoKitError.authenticationFailure {
+                // 原 Memozia 密钥不匹配时，继续尝试 Memonta 历史密钥。
+            }
+        }
+        guard let legacy = try legacyKey() else { throw CryptoKitError.authenticationFailure }
+        return try AES.GCM.open(sealedBox, using: legacy)
     }
 
     // MARK: - 文本加密/解密
@@ -224,7 +228,7 @@ enum EncryptionService {
     static func decrypt(_ ciphertext: String) throws -> String {
         guard !ciphertext.isEmpty else { return "" }
 
-        let key = try getOrCreateKey()
+        let key = try loadKey(createIfMissing: false)
         guard let combinedData = Data(base64Encoded: ciphertext) else {
             throw EncryptionError.invalidCiphertext
         }
@@ -395,7 +399,7 @@ enum EncryptionService {
     /// - Parameter encryptedURL: 加密文件 URL
     /// - Returns: 解密后的 Data
     static func decryptFile(at encryptedURL: URL) throws -> Data {
-        let key = try getOrCreateKey()
+        let key = try loadKey(createIfMissing: false)
         let combinedData = try Data(contentsOf: encryptedURL)
         return try openSealedData(
             combinedData, using: key, previousKey: getPreviousKey, legacyKey: getLegacyKey
@@ -417,10 +421,14 @@ enum EncryptionService {
     /// 分页 + 每页 save + 游标续跑：单页内存可控，且中途退出后从游标继续，
     /// 不再"每次冷启动都从第一条重扫整库"（迁移本身幂等，游标只做吞吐优化）。
     @MainActor
-    static func migrateEncryption(context: ModelContext) async throws {
+    static func migrateEncryption(
+        context: ModelContext,
+        capability: PersistenceCapability = .readWrite,
+        defaults: UserDefaults = .standard
+    ) async throws {
+        guard capability.allowsContentMutation else { return }
         let migrationKey = "encryption_migration_completed"
         let cursorKey = "encryption_migration_cursor"
-        let defaults = UserDefaults.standard
 
         // 检查是否已完成迁移
         if defaults.bool(forKey: migrationKey) {

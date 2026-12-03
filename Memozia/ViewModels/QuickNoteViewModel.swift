@@ -257,8 +257,11 @@ final class QuickNoteViewModel: EntryTodoEditing {
         guard !rejectWriteIfReadOnly(.startProcessing) else { return Task { .cancelled } }
         let noteID = note.id
         let folderName = note.folderName
-        let language: String
-        do { language = try outputLanguage ?? EntryLanguageOptions.load(from: note.languageOptionsURL).output }
+        let snapshot: LLMConfigSnapshot
+        do {
+            let language = try outputLanguage ?? EntryLanguageOptions.load(from: note.languageOptionsURL).output
+            snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: language)
+        }
         catch {
             showErrorMessage(UserFacingError.summary(for: error))
             return Task { .failed }
@@ -273,7 +276,8 @@ final class QuickNoteViewModel: EntryTodoEditing {
             kind: .quicknoteSummary,
             folderName: folderName,
             llmConfigID: llmConfig.id,
-            outputLanguage: language,
+            llmApproval: LLMTaskApproval(config: llmConfig),
+            outputLanguage: snapshot.outputLanguage,
             experience: taskExperience
         )) {
             showErrorMessage($0)
@@ -292,8 +296,8 @@ final class QuickNoteViewModel: EntryTodoEditing {
 
         let task = Task { @MainActor [weak self] in
             guard let self else { return StepOutcome.cancelled }
-            let outcome = await self.performNoteSummary(note, llmConfig: llmConfig, context: context,
-                                                        taskExperience: taskExperience, executionToken: executionToken, outputLanguage: language)
+            let outcome = await self.performNoteSummary(note, snapshot: snapshot, context: context,
+                                                        taskExperience: taskExperience, executionToken: executionToken)
             durable?.finish(outcome)
             self.finishNoteSummary(noteID: noteID, executionToken: executionToken)
             return outcome
@@ -302,12 +306,13 @@ final class QuickNoteViewModel: EntryTodoEditing {
         return task
     }
 
-    private func performNoteSummary(_ note: QuickNote, llmConfig: LLMConfig, context: ModelContext,
-                                    taskExperience: AppExperience, executionToken: UUID, outputLanguage: String) async -> StepOutcome {
+    private func performNoteSummary(_ note: QuickNote, snapshot: LLMConfigSnapshot, context: ModelContext,
+                                    taskExperience: AppExperience, executionToken: UUID) async -> StepOutcome {
         let noteID = note.id
         do {
             try SummaryHistory.preserve(note.summaryText, in: note.folderURL)
-            let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
+            let savedPIIValue = UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true
+            let piiEnabled = EffectiveSettingsResolver.piiScrubEnabled(savedValue: savedPIIValue, experience: taskExperience)
             let result: String
             if note.hasImage, let imageURL = note.sourceImageURL,
                let imageData = try? Data(contentsOf: imageURL) {
@@ -315,6 +320,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
                 result = try await LLMService.generateSummaryFromImage(
                     imageData: imageData,
                     config: snapshot,
+                    piiEnabled: piiEnabled,
                     onToken: { token in
                         Task { @MainActor in
                             self.appendNoteSummaryToken(
@@ -345,11 +351,6 @@ final class QuickNoteViewModel: EntryTodoEditing {
                 }
                 // 普通模式始终开启云端文本脱敏，并使用任务入队时的模式快照；
                 // 避免用户在请求执行期间切换模式改变隐私语义。
-                let savedPIIValue = UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true
-                let piiEnabled = EffectiveSettingsResolver.piiScrubEnabled(
-                    savedValue: savedPIIValue,
-                    experience: taskExperience
-                )
                 let scrubbed = (piiEnabled && snapshot.shouldScrubText)
                     ? PIIScrubService.scrub(text) : nil
                 // 记下本次执行的映射：流式正文/思考文本在展示时逐次全量还原，
@@ -674,6 +675,11 @@ final class QuickNoteViewModel: EntryTodoEditing {
                         self.todoExtractionProgress[noteID] = progress
                     }
                 }
+                let savedPIIValue = UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true
+                let piiEnabled = EffectiveSettingsResolver.piiScrubEnabled(
+                    savedValue: savedPIIValue,
+                    experience: taskExperience
+                )
                 var document: TodoDocument
 
                 // 优先用文字内容拆解
@@ -681,11 +687,6 @@ final class QuickNoteViewModel: EntryTodoEditing {
                 if !textContent.isEmpty {
                     // PII 去标识化：仅云端模型且开关开启时生效（图片直发无法脱敏，不做处理）；
                     // 开关与 SettingsViewModel.Keys.enablePIIScrub 同源（本 VM 未持有 settingsVM，直读 UserDefaults）
-                    let savedPIIValue = UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true
-                    let piiEnabled = EffectiveSettingsResolver.piiScrubEnabled(
-                        savedValue: savedPIIValue,
-                        experience: taskExperience
-                    )
                     let scrubbed = (piiEnabled && snapshot.shouldScrubText)
                         ? PIIScrubService.scrub(textContent) : nil
                     document = try await TodoExtractionService.extract(
@@ -705,6 +706,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
                         imageData: imageData,
                         config: snapshot,
                         source: "quicknote",
+                        piiEnabled: piiEnabled,
                         onProgress: onProgress
                     )
                 } else {

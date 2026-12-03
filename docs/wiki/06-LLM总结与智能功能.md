@@ -202,6 +202,8 @@ RemindersService → EKReminder（回填 reminderIdentifier/status）
 
 `VideoUnderstandingService.loadOrExtractFrames` 是抽帧与画面要点的共享步骤；总结页的双按钮不触发抽帧/画面判定（模板由用户选择，不产生额外上云往返），但已生成的画面要点会作为同时间轴佐证自动注入总结输入，因此推荐按页签顺序先「分析画面」再总结。
 
+图片总结、图片待办及视频画面分析的非视觉分支在本机 OCR 后，使用 `PIITextInput` 按实际端点与体验模式应用文本脱敏。普通模式强制保护远端文本，专业模式沿用已保存的开关。`PIIRestoringStream` 缓冲跨 SSE 分片的占位符，正文、思考文本、最终结果和画面分段检查点均还原为本地原文。图片与视频帧直传继续按画面外发边界说明。
+
 ### 8.1 清理视频（只删原件，保留画面产物）
 
 入口在「画面」Tab 播放器下方（`VideoUnderstandingView`，仅原件存在时可见），确认弹框给出将释放的体积与保留清单；`RecordingViewModel.cleanupVideo` 委托 `MediaCleanupService` 执行。列表右键统一为单选/多选「清理源件」，包括所选条目的音频、图片和视频，共用视频关键帧前置条件。

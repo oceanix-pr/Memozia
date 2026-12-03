@@ -4,6 +4,23 @@ import Testing
 
 @Suite(.serialized)
 struct AppExperienceTests {
+    @Test("侧栏优先显示转写异常和进度，完成后才展示已生成的内容")
+    func libraryRowStatusPreservesTranscriptionState() {
+        #expect(LibraryRowStatus.resolve(transcription: .failed, hasSummary: true, todoCount: 3) == .failed)
+        #expect(LibraryRowStatus.resolve(transcription: .processing, hasSummary: true, todoCount: 3) == .processing)
+        #expect(LibraryRowStatus.resolve(transcription: .pending, hasSummary: false, todoCount: 0) == .pending)
+        #expect(LibraryRowStatus.resolve(transcription: .completed, hasSummary: true, todoCount: 3) == .todos(3))
+        #expect(LibraryRowStatus.resolve(transcription: .completed, hasSummary: true, todoCount: 0) == .summarized)
+        #expect(LibraryRowStatus.resolve(transcription: .completed, hasSummary: false, todoCount: 0) == nil)
+    }
+
+    @Test("笔记可以跳过总结直接拆解待办")
+    func libraryNoteStatusDoesNotRequireSummary() {
+        #expect(LibraryRowStatus.resolve(transcription: nil, hasSummary: false, todoCount: 2) == .todos(2))
+        #expect(LibraryRowStatus.resolve(transcription: nil, hasSummary: true, todoCount: 0) == .summarized)
+        #expect(LibraryRowStatus.resolve(transcription: nil, hasSummary: false, todoCount: 0) == nil)
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suiteName = "AppExperienceTests-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -26,6 +26,7 @@ struct LifecycleTasksModifier: ViewModifier {
             .task(id: privacyAccepted) {
                 guard !AppRuntime.isRunningTests, !AppRuntime.isIsolatedInterfaceTest else { return }
                 guard privacyAccepted else { await MCPServerController.shared.suspend(); return }
+                let capability: PersistenceCapability = isTransientMode ? .readOnlyTransient : .readWrite
                 if !isTransientMode { await UpdatePermissionRepair.shared.prepareIfNeeded() }
                 // 单一启动协调器：以下步骤共用同一个 ModelContext，必须严格串行执行
                 // （加密迁移 → 崩溃残留状态复位 → 磁盘对账 → 后台队列续跑）。
@@ -34,7 +35,7 @@ struct LifecycleTasksModifier: ViewModifier {
                 // 于是把导入刚建的文件夹当成「需要恢复的条目」重复插入（同一条目两份记录）。
                 // AGENTS.md 也要求共享 ModelContext 的启动任务串行并受隐私同意门控
                 do {
-                    try await EncryptionService.migrateEncryption(context: modelContext)
+                    try await EncryptionService.migrateEncryption(context: modelContext, capability: capability)
                 } catch {
                     viewModel.errorMessage = String(localized: "数据加密迁移失败，部分数据可能未加密存储。请重启应用重试。")
                     viewModel.showError = true
@@ -47,14 +48,15 @@ struct LifecycleTasksModifier: ViewModifier {
                 // 该实验已回退，维持完整对账；详见 docs/TECH_DEBT.md。
                 let result = await FileSyncService.syncFromDisk(
                     context: modelContext,
-                    excludeFolderNames: MeetingRecorderService.shared.activeRecordingFolderNames
+                    excludeFolderNames: MeetingRecorderService.shared.activeRecordingFolderNames,
+                    capability: capability
                 )
                 onSyncResult(result)
                 if result.saveFailed {
                     viewModel.errorMessage = String(localized: "数据同步完成但保存到数据库失败，重启应用后可能需要重新加载。请检查磁盘空间后重启应用。")
                     viewModel.showError = true
                 }
-                if !result.saveFailed, !Task.isCancelled {
+                if result.canResumeTasks, !Task.isCancelled {
                     await MCPServerController.shared.install(context: modelContext, isTransient: isTransientMode)
                 }
                 // 兜底续跑：队列有残留且守护进程不在运行（worker 崩溃/让位/握手超时）时，
@@ -62,9 +64,11 @@ struct LifecycleTasksModifier: ViewModifier {
                 // 临时模式（不落盘）下必须跳过：出队记录会写进内存库并在退出时消失，
                 // 磁盘队列被提前删空等于丢任务
                 if !isTransientMode,
+                   result.canResumeTasks,
+                   !Task.isCancelled,
                    BackgroundTaskQueue.hasEntries(),
                    !BackgroundWorker.isWorkerRunning() {
-                    await BackgroundWorker.drainQueue(context: modelContext)
+                    await BackgroundWorker.drainQueue(context: modelContext, indexIsReconciled: true)
                 }
                 guard !isTransientMode, !Task.isCancelled, !result.saveFailed else { return }
                 AppUpdateService.shared.start(context: modelContext, hasActiveFileOperation: { viewModel.isImporting })

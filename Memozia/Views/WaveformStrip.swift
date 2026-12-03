@@ -10,6 +10,7 @@ import SwiftUI
 /// 视图只读取 `state.currentTime`（0.5s 一次），因此它自成一个子视图，
 /// 不会把 `RecordingDetailView` 的整棵树卷进高频刷新。
 struct WaveformStrip: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     let state: AudioPlayerState
     /// 已解析的声波包络；nil 时由 isLoading 区分分析中和读取失败
     let waveform: AudioWaveform?
@@ -50,22 +51,22 @@ struct WaveformStrip: View {
                         ProgressView().controlSize(.mini)
                         Text("声波分析中")
                     }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(EntryColor.metadata)
                     .frame(maxWidth: .infinity)
                 } else {
                     Text("声波图不可用")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(EntryColor.metadata)
                         .frame(maxWidth: .infinity)
                 }
 
                 // 播放位置指示线
                 if duration > 0 {
                     Rectangle()
-                        .fill(Color.primary.opacity(0.55))
-                        .frame(width: 1.5, height: height)
-                        .offset(x: min(width - 1.5, max(0, width * progress)))
+                        .fill(Color.primary)
+                        .frame(width: 2, height: height)
+                        .offset(x: min(width - 2, max(0, width * progress)))
                 }
             }
             .frame(width: width, height: height)
@@ -133,7 +134,7 @@ struct WaveformStrip: View {
         let midY = size.height / 2
         let maxHalf = max(1, size.height / 2 - 1)
         let playedColor = Color.accentColor
-        let pendingColor = Color.secondary.opacity(0.45)
+        let pendingColor = Color.primary.opacity(contrast == .increased ? 0.75 : 0.5)
         let progressX = size.width * CGFloat(min(1, max(0, progress)))
 
         for index in 0..<columnCount {

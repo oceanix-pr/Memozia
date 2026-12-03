@@ -13,6 +13,8 @@
 The application file and system display name are always `Memozia`. Keep `PRODUCT_NAME` and `INFOPLIST_KEY_CFBundleDisplayName` in `project.yml` consistent with `CFBundleName` and `CFBundleDisplayName` in `InfoPlist.xcstrings`. Simplified and Traditional Chinese localizations must not override the Finder or Dock name. Verify the built app's base Info.plist and localized InfoPlist.strings, rather than only source configuration.
 
 
+MLXSwiftLM loads as a local SPM package from `Vendor/mlx-swift-lm`. Its upstream revision and patch are recorded there. After updating it, regenerate the project, resolve dependencies, and review the lockfile. Xcode macro authorization stays enabled.
+
 ## 2. Build and test
 
 Run from the repository root. Adjust `DEVELOPER_DIR` if Xcode is installed elsewhere; an `xcode-select` pointing only to Command Line Tools does not provide the full SDK.
@@ -68,6 +70,8 @@ SwiftPM produces both configuration-directory and app-embedded copies. Xcode Run
 
 UI text lives in `Localizable.xcstrings`; supported regions come from actual resources and `knownRegions`. Keep placeholder types consistent across languages. Inspect current icon source/Assets references before generating sizes rather than assuming an old `icon.png` path.
 
+The app icon comes from `Memozia/Resources/AppIcon.icon`. The main-window start view and Settings reuse `NSApplication.shared.applicationIconImage`, so the running app supplies its system-rendered icon. Xcode generates fallback icons for older systems.
+
 ## 5. Validation boundaries
 
 - `MemoziaTests.swift`: duration/configuration/status, import/video naming, keyframe fingerprints/events/budgets, document exports.
@@ -76,6 +80,12 @@ UI text lives in `Localizable.xcstrings`; supported regions come from actual res
 - `WhisperModelDownloadTests.swift`: catalog naming/glob uniqueness, repository tiers, endpoints/defaults, `HF_ENDPOINT`, three-component readiness, tier isolation; no network.
 - Consult current source/results instead of recording test counts or permanent passing claims in the Wiki.
 - Type checking does not cover linking, signing, or runtime behavior. Audio devices, permissions, Keychain, windows, recovery, and worker takeover require relevant [regression scenarios](../../TECH_DEBT.md). UI tests need a graphical macOS session and permissions.
+
+`ArchitectureBoundaryTests` covers model endpoint approvals, legacy queues, Keychain read failures, OCR requests, and streamed restoration. `BackgroundTaskQueueTests` covers enqueueing and claiming work recovered from a backup when the primary file is absent. `ArchitectureStorageTests` replaces process-wide storage and runs separately with an ephemeral test key. It checks transient read-only browsing, file repair protection, offline volumes, and unreadable month directories.
+
+```sh
+TEST_RUNNER_MEMOZIA_VERIFY_ARCHITECTURE=1 TEST_RUNNER_MEMOZIA_EPHEMERAL_TEST_ENCRYPTION=1 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -project Memozia.xcodeproj -scheme Memozia -configuration Debug -destination 'platform=macOS' test -only-testing:MemoziaTests/ArchitectureStorageTests
+```
 
 ## 6. SDK compatibility
 
@@ -93,4 +103,10 @@ AudioConverter uses provider/receiver async APIs on macOS 26+ and retains Reader
 | Shortcuts/language | Saved combinations, system conflicts, AppleLanguages and restart |
 | TCC diagnostics | Explicit development troubleshooting only; no automatic production permission reset |
 
-Before distribution, configure the update feed, public key, signing identity and contact channel; see the [Release Checklist](../../RELEASE_CHECKLIST.md).
+The independent update feed, public key, package verification, and distribution mode follow [GitHub Release](../../GITHUB_RELEASE.md). Before signing a release, remap source/DerivedData paths and strip debugging symbols. Inspect the actual app, helper, and nested frameworks for local user directories and credentials. Raw build logs and UI evidence stay outside the release package. The [Release Checklist](../../RELEASE_CHECKLIST.md) records distribution and manual acceptance requirements.
+
+## 8. CI evidence and publication
+
+The current [CI workflow](../../../.github/workflows/ci.yml) attempts to upload `UI-*.xcresult` after UI checks. A raw result bundle can contain screenshots, desktop recordings, accessibility text, and local paths. Review the environment and report contents before triggering an upload. To restrict disclosure, keep tests running while retaining raw reports on the runner and publishing only step outcomes.
+
+Check the exact outgoing files, commits, tags, release text, and signed artifacts before any push or upload. Review earlier outgoing commits too. A later deletion leaves the earlier bytes in history. Use synthetic examples for demonstrations and keep user data, API keys, private signing material, local configuration, and diagnostics outside GitHub uploads. Unresolved privacy findings stop publication.

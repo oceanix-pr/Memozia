@@ -110,6 +110,13 @@ enum FileSyncService {
 
     /// syncFromDisk 完整结果：新增条目 + 崩溃恢复详情（供刷新后的用户反馈）
     struct SyncResult: Sendable {
+        enum Status: Sendable { case completed, skipped, partial, failed }
+        var status: Status = .completed
+        var unreadableFolderNames: [String] = []
+        /// 仅完整对账才能把「索引中查无目标」解释为已删除。
+        var canResumeTasks: Bool {
+            status == .completed && !saveFailed && recoveryFailedNames.isEmpty && stillRecordingCount == 0
+        }
         let newCount: Int
         let saveFailed: Bool
         /// 本次扫描中自动恢复成功的崩溃遗留录音
@@ -162,6 +169,7 @@ enum FileSyncService {
         var recovered: RecoveredRecordingInfo?
         var recoveryFailed = false
         var stillRecording = false
+        var readFailed = false
     }
 
     /// 条目镜像的探测目标（只带 URL，不含内容；可跨 actor 传递）
@@ -262,12 +270,22 @@ enum FileSyncService {
     /// - Returns: 同步结果：新增条目数 + 崩溃恢复详情（供刷新/启动同步后的用户反馈）
     @discardableResult
     @MainActor
-    static func syncFromDisk(context: ModelContext, excludeFolderNames: Set<String> = []) async -> SyncResult {
+    static func syncFromDisk(
+        context: ModelContext,
+        excludeFolderNames: Set<String> = [],
+        capability: PersistenceCapability = .readWrite
+    ) async -> SyncResult {
+        var result = SyncResult.empty
+        guard capability.allowsContentMutation || context.container.configurations.allSatisfy(\.isStoredInMemoryOnly) else {
+            result.status = .failed
+            return result
+        }
         // 扫描互斥：已有扫描在运行时直接跳过本次调用（下轮刷新/重启会补上）
         guard !isScanning, !AppUpdateService.shared.isPreparingToInstall,
               !RecordingMergeActivity.shared.isRunning, !MediaCleanupService.shared.isRunning else {
             logger.info("磁盘同步已在进行中，跳过本次调用")
-            return .empty
+            result.status = .skipped
+            return result
         }
         isScanning = true
         defer { isScanning = false }
@@ -275,12 +293,19 @@ enum FileSyncService {
         let storageDir = AudioRecording.storageDirectory
 
         // 顶层与月份目录枚举可能命中掉线的网络盘/外置盘，不能在 MainActor 同步执行。
-        guard let subDirs = await Task.detached(priority: .utility, operation: {
-            discoverEntryDirectories(at: storageDir)
-        }).value else {
-            logger.info("Memozia 目录为空或不存在，跳过同步")
-            return .empty
+        let discovery: DiscoveredDirectories
+        do {
+            discovery = try await Task.detached(priority: .utility) {
+                try discoverEntries(at: storageDir)
+            }.value
+        } catch {
+            logger.error("无法读取存储目录：\(error.localizedDescription)")
+            result.status = .failed
+            return result
         }
+        let subDirs = discovery.directories
+        result.unreadableFolderNames = discovery.unreadableFolderNames
+        if !result.unreadableFolderNames.isEmpty { result.status = .partial }
 
         // P0-2: 构建字典实现 O(1) 查找，替代逐个 fetchRecording 的 O(n²) 查询。
         // 读库失败（nil）时宁可跳过本轮同步：把「读失败」当「库里没有条目」会让
@@ -303,7 +328,8 @@ enum FileSyncService {
         } else {
             guard let recordings = await fetchExistingRecordingsDict(context: context),
                   let notes = await fetchExistingQuickNotesDict(context: context) else {
-                return .empty
+                result.status = .failed
+                return result
             }
             existingRecordings = recordings
             existingQuickNotes = notes
@@ -311,10 +337,205 @@ enum FileSyncService {
         let allExistingFolders = Set(existingRecordings.keys)
             .union(existingQuickNotes.keys)
 
+        let repairSaveFailed: Bool
+        if capability.allowsContentMutation {
+            repairSaveFailed = await reconcileExisting(recordings: existingRecordings, notes: existingQuickNotes, context: context)
+        } else {
+            repairSaveFailed = false
+        }
+        // P1-4: 已入库条目完全跳过，不再调用 loadTranscriptIfNeeded/loadSummaryIfNeeded
+        // 逐目录 `fileExists` + `isDir` 是同步 I/O：10k 条目下若不做让出会形成一次数百毫秒的主线程阻塞，
+        // 故由 `filter` 改为带让出节奏的显式循环（语义等价）。
+        var newDirs: [URL] = []
+        newDirs.reserveCapacity(subDirs.count)
+        for (index, dir) in subDirs.enumerated() {
+            if index > 0, index.isMultiple(of: Self.newDirFilterYieldCadence) { await Task.yield() }
+            do {
+                guard try dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
+            } catch {
+                result.unreadableFolderNames.append(dir.lastPathComponent)
+                result.status = .partial
+                continue
+            }
+            guard !allExistingFolders.contains(dir.lastPathComponent),
+                  !excludeFolderNames.contains(dir.lastPathComponent) else {
+                continue
+            }
+            newDirs.append(dir)
+        }
+
+        guard !newDirs.isEmpty else {
+            logger.info("无新条目需要同步")
+            return SyncResult(status: repairSaveFailed ? .failed : result.status, unreadableFolderNames: result.unreadableFolderNames,
+                newCount: 0, saveFailed: repairSaveFailed, recovered: [], recoveryFailedNames: [], stillRecordingCount: 0)
+        }
+
+        logger.info("发现 \(newDirs.count) 个新文件夹，开始限并发扫描（窗口 \(Self.scanConcurrency)）")
+
+        // P0-1: 并发阶段——文件 I/O（读 meta.json、获取音频时长、崩溃恢复），不触碰 ModelContext
+        // 并发上限：每个扫描会开 1~2 个 AVURLAsset，崩溃恢复还会额外跑 AVAssetExportSession 导出；
+        // 无上限 fan-out 在大库首轮扫描会瞬时耗尽文件句柄与解码线程（项目已为此抬过 RLIMIT、
+        // 加过保存重试），并放大“探测读不出”进而误删完好数据
+        let scanOutcomes: [FolderScanOutcome] = await withTaskGroup(of: [FolderScanOutcome].self) { group in
+            let cursor = ScanCursor(total: newDirs.count)
+            let dirs = newDirs
+            let workerCount = min(Self.scanConcurrency, dirs.count)
+            for _ in 0..<workerCount {
+                group.addTask {
+                    var batch: [FolderScanOutcome] = []
+                    while let index = await cursor.next() {
+                        if Task.isCancelled { break }
+                        batch.append(await scanNewFolder(dir: dirs[index], capability: capability))
+                    }
+                    return batch
+                }
+            }
+            var results: [FolderScanOutcome] = []
+            for await batch in group {
+                results.append(contentsOf: batch)
+            }
+            return results
+        }
+        let scanResults = scanOutcomes.compactMap(\.result)
+
+        // 顺序阶段——ModelContext 非线程安全，插入操作必须串行
+        var newCount = 0
+        var metadataSaveFailed = false
+        // 插入前二次检查的已占用集合：以扫描开始时的快照为起点，每插入一条就登记
+        // 批量二次检查：把「候选文件夹名里哪些已入库」压缩成按批的少数查询。
+        // 取到的是循环开始时刻的快照；循环内本轮自己插入的占用由 occupiedFolderNames 跟进。
+        // （原先逐条 `fetchCount`：10k 条目约 2 万次查询，是首轮主线程阻塞的主因）
+        var candidateFolderNames: Set<String> = []
+        for result in scanResults {
+            switch result {
+            case .recording(let data): if !data.folderName.isEmpty { candidateFolderNames.insert(data.folderName) }
+            case .quickNote(let data): if !data.folderName.isEmpty { candidateFolderNames.insert(data.folderName) }
+            }
+        }
+        let persistedAtStart: Set<String>
+        do { persistedAtStart = try checkedPersistedFolderNames(among: candidateFolderNames, context: context) }
+        catch {
+            logger.error("插入前查询失败，保留磁盘条目等待下次对账：\(error.localizedDescription)")
+            result.status = .failed
+            return result
+        }
+
+        var occupiedFolderNames = allExistingFolders
+        scan: for (scanIndex, result) in scanResults.enumerated() {
+            if Task.isCancelled { break }
+            // 每条目含三次镜像加载尝试（可能触发懒加载 fault）：按批让出，
+            // 避免首轮大库插入形成一段长阻塞
+            if scanIndex > 0, scanIndex.isMultiple(of: 20) { await Task.yield() }
+            switch result {
+            case .recording(let data):
+                let folderName = data.folderName
+                // 扫描阶段并发且耗时，期间用户导入/手动刷新可能已把同一文件夹插入数据库；
+                // 只凭扫描开始时的快照会插出重复条目（同一文件夹两份记录），故插入前再确认一次
+                guard !occupiedFolderNames.contains(folderName),
+                      !persistedAtStart.contains(folderName) else {
+                    logger.info("跳过重复条目（本轮已插入或扫描期间已入库）: \(folderName)")
+                    continue
+                }
+                occupiedFolderNames.insert(folderName)
+                let recording: AudioRecording
+                if data.hasTranscript, capability.allowsContentMutation {
+                    do {
+                        guard let imported = try await importNewTranscript(data, in: context.container) else { continue }
+                        let id = imported.id
+                        var query = FetchDescriptor<AudioRecording>(predicate: #Predicate { $0.id == id })
+                        query.fetchLimit = 1
+                        guard let saved = try context.fetch(query).first else { continue }
+                        recording = saved
+                        if !imported.metadataSaved { metadataSaveFailed = true }
+                    } catch is CancellationError { break scan }
+                    catch {
+                        metadataSaveFailed = true
+                        PersistenceReporting.reportSaveFailure(error)
+                        continue
+                    }
+                } else {
+                    recording = makeRecording(from: data)
+                    if capability.allowsContentMutation, data.entryID == nil, !recording.saveMetaToFolder() { metadataSaveFailed = true }
+                    context.insert(recording)
+                    await loadTranscriptIfNeeded(for: recording, context: context, capability: capability)
+                }
+                await loadSummaryIfNeeded(for: recording, context: context, capability: capability)
+                await loadVisualSummaryIfNeeded(for: recording, context: context, capability: capability)
+                newCount += 1
+                logger.info("从磁盘加载录音: \(data.folderName)/\(data.storedFileName)")
+
+            case .quickNote(let data):
+                let folderName = data.folderName
+                guard !occupiedFolderNames.contains(folderName),
+                      !persistedAtStart.contains(folderName) else {
+                    logger.info("跳过重复条目（本轮已插入或扫描期间已入库）: \(folderName)")
+                    continue
+                }
+                occupiedFolderNames.insert(folderName)
+                let note = QuickNote(
+                    title: data.title,
+                    textContent: data.encryptedText,
+                    sourceImageFileName: data.imageFileName,
+                    ocrText: data.encryptedOcrText,
+                    folderName: data.folderName
+                )
+                note.createdAt = data.createdAt
+                if let entryID = data.entryID { note.id = entryID }
+                note.isHidden = data.isHidden
+                note.hasImageSource = data.hasImageSource
+                if capability.allowsContentMutation, data.entryID == nil, !note.saveMetaToFolder() { metadataSaveFailed = true }
+                let preparedSummary = await loadEncryptedMirrorFile(at: note.summaryFileURL, capability: capability)
+                note.summaryText = preparedSummary.encrypted ?? preparedSummary.plain
+                context.insert(note)
+                newCount += 1
+                logger.info("从磁盘加载快捷笔记: \(data.folderName)")
+            }
+        }
+
+        var saveFailed = metadataSaveFailed || repairSaveFailed
+        if newCount > 0 {
+            do {
+                try context.save()
+                logger.info("同步完成，新加载 \(newCount) 个条目")
+            } catch {
+                saveFailed = true
+                logger.error("同步后保存数据库失败: \(error.localizedDescription)")
+            }
+        }
+
+        // 汇总崩溃恢复详情，供 UI 层在刷新/启动同步后向用户反馈
+        let recovered = scanOutcomes.compactMap(\.recovered)
+        let recoveryFailedNames = scanOutcomes
+            .filter(\.recoveryFailed)
+            .map { makeDisplayName(folderName: $0.folderName, fileName: $0.folderName) }
+        let stillRecordingCount = scanOutcomes.filter(\.stillRecording).count
+
+        result.unreadableFolderNames += scanOutcomes.filter(\.readFailed).map(\.folderName)
+        if saveFailed || !result.unreadableFolderNames.isEmpty { result.status = .partial }
+        if Task.isCancelled { result.status = .skipped }
+        return SyncResult(
+            status: result.status,
+            unreadableFolderNames: result.unreadableFolderNames,
+            newCount: newCount,
+            saveFailed: saveFailed,
+            recovered: recovered,
+            recoveryFailedNames: recoveryFailedNames,
+            stillRecordingCount: stillRecordingCount
+        )
+    }
+
+    /// 持久化会话的增量修复，调用方在临时会话中跳过整个事务。
+    @MainActor
+    private static func reconcileExisting(
+        recordings existingRecordings: [String: AudioRecording],
+        notes existingQuickNotes: [String: QuickNote],
+        context: ModelContext
+    ) async -> Bool {
         // 修复历史损坏条目：曾以 duration=0 入库的录音（文件当时损坏），
         // 若文件已被恢复/修复则重新读取时长更新数据库。
         // 每个文件夹本次运行只探测一次：探测走 AVURLAsset 开销较大，
         // 文件确实损坏时反复重试只会每轮刷新都空转
+        var saveFailed = false
         var repairedDuration = false
         for recording in existingRecordings.values where recording.duration <= 0 {
             let folderName = recording.folderName
@@ -328,7 +549,7 @@ enum FileSyncService {
             }
         }
         if repairedDuration {
-            PersistenceReporting.saveOrReport { try context.save() }
+            if !PersistenceReporting.saveOrReport(save: { try context.save() }) { saveFailed = true }
         }
 
         // 修复历史条目类型（`hasVideoSource` 为 false 的行）：该字段是后加字段，
@@ -356,12 +577,12 @@ enum FileSyncService {
             }
             recording.hasVideoSource = true
             // 同步写回 meta.json：文件是权威源，别让下一次库重建再丢一次
-            recording.saveMetaToFolder()
+            if !recording.saveMetaToFolder() { saveFailed = true }
             repairedVideoFlag = true
             logger.info("已修复历史条目类型（视频条目）: \(folderName)")
         }
         if repairedVideoFlag {
-            PersistenceReporting.saveOrReport { try context.save() }
+            if !PersistenceReporting.saveOrReport(save: { try context.save() }) { saveFailed = true }
         }
 
         // 权威镜像的增量修复（P1-7）：已入库条目不再「完全跳过」，而是双向对齐缺口
@@ -547,173 +768,10 @@ enum FileSyncService {
             if restoredDatabaseFromMirrors {
                 logger.info("已从磁盘镜像恢复数据库内容并显式保存")
             }
-            PersistenceReporting.saveOrReport { try context.save() }
+            if !PersistenceReporting.saveOrReport(save: { try context.save() }) { saveFailed = true }
         }
 
-        // P1-4: 已入库条目完全跳过，不再调用 loadTranscriptIfNeeded/loadSummaryIfNeeded
-        // 逐目录 `fileExists` + `isDir` 是同步 I/O：10k 条目下若不做让出会形成一次数百毫秒的主线程阻塞，
-        // 故由 `filter` 改为带让出节奏的显式循环（语义等价）。
-        var newDirs: [URL] = []
-        newDirs.reserveCapacity(subDirs.count)
-        for (index, dir) in subDirs.enumerated() {
-            if index > 0, index.isMultiple(of: Self.newDirFilterYieldCadence) { await Task.yield() }
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir), isDir.boolValue else {
-                continue
-            }
-            guard !allExistingFolders.contains(dir.lastPathComponent),
-                  !excludeFolderNames.contains(dir.lastPathComponent) else {
-                continue
-            }
-            newDirs.append(dir)
-        }
-
-        guard !newDirs.isEmpty else {
-            logger.info("无新条目需要同步")
-            return .empty
-        }
-
-        logger.info("发现 \(newDirs.count) 个新文件夹，开始限并发扫描（窗口 \(Self.scanConcurrency)）")
-
-        // P0-1: 并发阶段——文件 I/O（读 meta.json、获取音频时长、崩溃恢复），不触碰 ModelContext
-        // 并发上限：每个扫描会开 1~2 个 AVURLAsset，崩溃恢复还会额外跑 AVAssetExportSession 导出；
-        // 无上限 fan-out 在大库首轮扫描会瞬时耗尽文件句柄与解码线程（项目已为此抬过 RLIMIT、
-        // 加过保存重试），并放大“探测读不出”进而误删完好数据
-        let scanOutcomes: [FolderScanOutcome] = await withTaskGroup(of: [FolderScanOutcome].self) { group in
-            let cursor = ScanCursor(total: newDirs.count)
-            let dirs = newDirs
-            let workerCount = min(Self.scanConcurrency, dirs.count)
-            for _ in 0..<workerCount {
-                group.addTask {
-                    var batch: [FolderScanOutcome] = []
-                    while let index = await cursor.next() {
-                        if Task.isCancelled { break }
-                        batch.append(await scanNewFolder(dir: dirs[index]))
-                    }
-                    return batch
-                }
-            }
-            var results: [FolderScanOutcome] = []
-            for await batch in group {
-                results.append(contentsOf: batch)
-            }
-            return results
-        }
-        let scanResults = scanOutcomes.compactMap(\.result)
-
-        // 顺序阶段——ModelContext 非线程安全，插入操作必须串行
-        var newCount = 0
-        var metadataSaveFailed = false
-        // 插入前二次检查的已占用集合：以扫描开始时的快照为起点，每插入一条就登记
-        // 批量二次检查：把「候选文件夹名里哪些已入库」压缩成按批的少数查询。
-        // 取到的是循环开始时刻的快照；循环内本轮自己插入的占用由 occupiedFolderNames 跟进。
-        // （原先逐条 `fetchCount`：10k 条目约 2 万次查询，是首轮主线程阻塞的主因）
-        var candidateFolderNames: Set<String> = []
-        for result in scanResults {
-            switch result {
-            case .recording(let data): if !data.folderName.isEmpty { candidateFolderNames.insert(data.folderName) }
-            case .quickNote(let data): if !data.folderName.isEmpty { candidateFolderNames.insert(data.folderName) }
-            }
-        }
-        let persistedAtStart = persistedFolderNames(among: candidateFolderNames, context: context)
-
-        var occupiedFolderNames = allExistingFolders
-        scan: for (scanIndex, result) in scanResults.enumerated() {
-            if Task.isCancelled { break }
-            // 每条目含三次镜像加载尝试（可能触发懒加载 fault）：按批让出，
-            // 避免首轮大库插入形成一段长阻塞
-            if scanIndex > 0, scanIndex.isMultiple(of: 20) { await Task.yield() }
-            switch result {
-            case .recording(let data):
-                let folderName = data.folderName
-                // 扫描阶段并发且耗时，期间用户导入/手动刷新可能已把同一文件夹插入数据库；
-                // 只凭扫描开始时的快照会插出重复条目（同一文件夹两份记录），故插入前再确认一次
-                guard !occupiedFolderNames.contains(folderName),
-                      !persistedAtStart.contains(folderName) else {
-                    logger.info("跳过重复条目（本轮已插入或扫描期间已入库）: \(folderName)")
-                    continue
-                }
-                occupiedFolderNames.insert(folderName)
-                let recording: AudioRecording
-                if data.hasTranscript {
-                    do {
-                        guard let imported = try await importNewTranscript(data, in: context.container) else { continue }
-                        let id = imported.id
-                        var query = FetchDescriptor<AudioRecording>(predicate: #Predicate { $0.id == id })
-                        query.fetchLimit = 1
-                        guard let saved = try context.fetch(query).first else { continue }
-                        recording = saved
-                        if !imported.metadataSaved { metadataSaveFailed = true }
-                    } catch is CancellationError { break scan }
-                    catch {
-                        metadataSaveFailed = true
-                        PersistenceReporting.reportSaveFailure(error)
-                        continue
-                    }
-                } else {
-                    recording = makeRecording(from: data)
-                    if data.entryID == nil, !recording.saveMetaToFolder() { metadataSaveFailed = true }
-                    context.insert(recording)
-                    await loadTranscriptIfNeeded(for: recording, context: context)
-                }
-                await loadSummaryIfNeeded(for: recording, context: context)
-                await loadVisualSummaryIfNeeded(for: recording, context: context)
-                newCount += 1
-                logger.info("从磁盘加载录音: \(data.folderName)/\(data.storedFileName)")
-
-            case .quickNote(let data):
-                let folderName = data.folderName
-                guard !occupiedFolderNames.contains(folderName),
-                      !persistedAtStart.contains(folderName) else {
-                    logger.info("跳过重复条目（本轮已插入或扫描期间已入库）: \(folderName)")
-                    continue
-                }
-                occupiedFolderNames.insert(folderName)
-                let note = QuickNote(
-                    title: data.title,
-                    textContent: data.encryptedText,
-                    sourceImageFileName: data.imageFileName,
-                    ocrText: data.encryptedOcrText,
-                    folderName: data.folderName
-                )
-                note.createdAt = data.createdAt
-                if let entryID = data.entryID { note.id = entryID }
-                note.isHidden = data.isHidden
-                note.hasImageSource = data.hasImageSource
-                if data.entryID == nil, !note.saveMetaToFolder() { metadataSaveFailed = true }
-                let preparedSummary = await loadEncryptedMirrorFile(at: note.summaryFileURL)
-                note.summaryText = preparedSummary.encrypted ?? preparedSummary.plain
-                context.insert(note)
-                newCount += 1
-                logger.info("从磁盘加载快捷笔记: \(data.folderName)")
-            }
-        }
-
-        var saveFailed = metadataSaveFailed
-        if newCount > 0 {
-            do {
-                try context.save()
-                logger.info("同步完成，新加载 \(newCount) 个条目")
-            } catch {
-                saveFailed = true
-                logger.error("同步后保存数据库失败: \(error.localizedDescription)")
-            }
-        }
-
-        // 汇总崩溃恢复详情，供 UI 层在刷新/启动同步后向用户反馈
-        let recovered = scanOutcomes.compactMap(\.recovered)
-        let recoveryFailedNames = scanOutcomes
-            .filter(\.recoveryFailed)
-            .map { makeDisplayName(folderName: $0.folderName, fileName: $0.folderName) }
-        let stillRecordingCount = scanOutcomes.filter(\.stillRecording).count
-
-        return SyncResult(
-            newCount: newCount,
-            saveFailed: saveFailed,
-            recovered: recovered,
-            recoveryFailedNames: recoveryFailedNames,
-            stillRecordingCount: stillRecordingCount
-        )
+        return saveFailed
     }
 
     /// 插入前二次检查（**批量**）：候选文件夹名中哪些已被数据库占用。
@@ -730,6 +788,15 @@ enum FileSyncService {
         among candidates: Set<String>,
         context: ModelContext
     ) -> Set<String> {
+        do { return try checkedPersistedFolderNames(among: candidates, context: context) }
+        catch {
+            PersistenceReporting.reportSaveFailure(error)
+            return []
+        }
+    }
+
+    @MainActor
+    private static func checkedPersistedFolderNames(among candidates: Set<String>, context: ModelContext) throws -> Set<String> {
         guard !candidates.isEmpty else { return [] }
         let all = Array(candidates)
         let batchSize = 500
@@ -740,18 +807,14 @@ enum FileSyncService {
             let recordingDescriptor = FetchDescriptor<AudioRecording>(
                 predicate: #Predicate { batch.contains($0.folderName) }
             )
-            if let recordings = try? context.fetch(recordingDescriptor) {
-                for recording in recordings where !recording.folderName.isEmpty {
-                    persisted.insert(recording.folderName)
-                }
+            for recording in try context.fetch(recordingDescriptor) where !recording.folderName.isEmpty {
+                persisted.insert(recording.folderName)
             }
             let noteDescriptor = FetchDescriptor<QuickNote>(
                 predicate: #Predicate { batch.contains($0.folderName) }
             )
-            if let notes = try? context.fetch(noteDescriptor) {
-                for note in notes where !note.folderName.isEmpty {
-                    persisted.insert(note.folderName)
-                }
+            for note in try context.fetch(noteDescriptor) where !note.folderName.isEmpty {
+                persisted.insert(note.folderName)
             }
             start += batchSize
         }
@@ -780,26 +843,34 @@ enum FileSyncService {
     /// 在后台执行器展开存储目录（月份归档 + 旧版平铺兼容），避免启动任务阻塞主线程。
     /// internal：供 RuntimeVerification 的 --verify-filesync 统计发现到的条目目录数
     static func discoverEntryDirectories(at storageDir: URL) -> [URL]? {
-        guard let topLevelDirs = try? FileManager.default.contentsOfDirectory(
-            at: storageDir,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else { return nil }
+        guard let discovery = try? discoverEntries(at: storageDir), discovery.unreadableFolderNames.isEmpty else { return nil }
+        return discovery.directories
+    }
 
-        var result: [URL] = []
+    struct DiscoveredDirectories: Sendable {
+        var directories: [URL] = []
+        var unreadableFolderNames: [String] = []
+    }
+
+    static func discoverEntries(at storageDir: URL) throws -> DiscoveredDirectories {
+        let topLevelDirs = try FileManager.default.contentsOfDirectory(
+            at: storageDir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+        )
+        var result = DiscoveredDirectories()
         for dir in topLevelDirs {
-            var isDir: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: dir.path, isDirectory: &isDir),
-                  isDir.boolValue else { continue }
-            if isMonthFolderName(dir.lastPathComponent) {
-                let inner = (try? FileManager.default.contentsOfDirectory(
-                    at: dir,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                )) ?? []
-                result.append(contentsOf: inner)
-            } else {
-                result.append(dir)
+            do {
+                guard try dir.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true else { continue }
+                if isMonthFolderName(dir.lastPathComponent) {
+                    let inner = try FileManager.default.contentsOfDirectory(
+                        at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]
+                    )
+                    result.directories.append(contentsOf: inner)
+                } else {
+                    result.directories.append(dir)
+                }
+            } catch {
+                result.unreadableFolderNames.append(dir.lastPathComponent)
+                logger.error("读取归档目录失败：\(error.localizedDescription)")
             }
         }
         return result
@@ -808,7 +879,7 @@ enum FileSyncService {
     // MARK: - 并发文件夹扫描（不触碰 ModelContext）
 
     /// 扫描新文件夹，返回结构化数据 + 崩溃恢复过程信息（供刷新结果反馈）
-    private static func scanNewFolder(dir: URL) async -> FolderScanOutcome {
+    private static func scanNewFolder(dir: URL, capability: PersistenceCapability) async -> FolderScanOutcome {
         var outcome = FolderScanOutcome()
         let folderName = dir.lastPathComponent
         outcome.folderName = folderName
@@ -817,17 +888,21 @@ enum FileSyncService {
             at: dir,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
-        ) else { return outcome }
+        ) else {
+            outcome.readFailed = true
+            return outcome
+        }
 
         // 合并互斥：该文件夹正在停止合并/崩溃恢复，本轮跳过（下轮扫描再处理）。
         // PID 化标记：以写标记进程是否存活为准（进程已死立即过期，消除 30 分钟盲区）；
         // 旧版 0 字节标记回退 mtime >30 分钟规则
         if mergeMarkerHoldsRecovery(at: dir) {
             logger.info("\(folderName) 处于合并锁定期，本轮扫描跳过")
+            outcome.stillRecording = true
             return outcome
         }
         logger.info("\(folderName) 的合并标记已过期（进程已死或超时），清除后按正常流程处理")
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent(mergeMarkerName))
+        if capability.allowsContentMutation { removeMergeMarker(at: dir) }
 
         let itemType = readItemType(from: dir)
         let retainedAudio = retainedAudioMetadata(in: dir)
@@ -847,12 +922,13 @@ enum FileSyncService {
         // 2) 最终文件存在但不可播放（合并导出被中断，容器未 finalize）：
         //    删除损坏文件后用分片重新拼接/合并
         var recovery: RecoveryOutcome?
-        if let audioFile {
+        if let audioFile, capability.allowsContentMutation {
             switch await probeAudio(at: audioFile) {
             case .playable:
                 recovery = nil
             case .unreadable(let reason):
                 // 探测本身失败（I/O 压力/句柄耗尽/网络盘不可达）：**绝不删除**，本轮跳过下轮重试
+                outcome.readFailed = true
                 logger.warning("最终文件无法探测（非损坏判定），本轮跳过不删除: \(audioFile.lastPathComponent) - \(reason)")
                 return outcome
             case .corrupt(let reason):
@@ -884,7 +960,7 @@ enum FileSyncService {
                 }
                 recovery = await recoverCrashedRecording(from: dir, files: files)
             }
-        } else if retainedAudio?.audioRemovedAt == nil {
+        } else if audioFile == nil, capability.allowsContentMutation, retainedAudio?.audioRemovedAt == nil {
             recovery = await recoverCrashedRecording(from: dir, files: files)
         }
 
@@ -903,7 +979,12 @@ enum FileSyncService {
         // 路由：明确是 quicknote，或无音频文件（含恢复失败）但有 source.txt → 快捷笔记
         let effectiveAudioFile = audioFile ?? recovery?.recoveredURL
         if itemType == "quicknote" || (itemType != "recording" && effectiveAudioFile == nil && hasQuickNoteContent(files: files)) {
-            outcome.result = scanQuickNote(folderName: folderName, files: files)
+            do {
+                outcome.result = try scanQuickNote(folderName: folderName, files: files, capability: capability)
+            } catch {
+                outcome.readFailed = true
+                logger.error("读取笔记源文件失败：\(error.localizedDescription)")
+            }
             return outcome
         }
 
@@ -961,12 +1042,11 @@ enum FileSyncService {
 
     /// 扫描快捷笔记文件夹
     /// G-1: 支持加密的 source.txt，向后兼容明文文件
-    private static func scanQuickNote(folderName: String, files: [URL]) -> FolderScanResult? {
+    private static func scanQuickNote(folderName: String, files: [URL], capability: PersistenceCapability) throws -> FolderScanResult? {
         var textContent: String?
         let sourceTxtURL = files.first { $0.lastPathComponent.lowercased() == "source.txt" }
         if let url = sourceTxtURL {
-            // G-1: 尝试解密，解密失败则视为明文（向后兼容）
-            textContent = EncryptionService.decryptFileOrPlaintext(at: url)
+            textContent = try readOptionalText(at: url)
         }
 
         var imageFileName: String?
@@ -982,9 +1062,9 @@ enum FileSyncService {
         let title = meta.title ?? makeQuickNoteDisplayName(folderName: folderName, hasImage: hasImageSource)
 
         let ocrURL = AudioRecording.resolveFolderURL(forFolderName: folderName).appendingPathComponent("ocr.txt")
-        let ocrText = EncryptionService.decryptFileOrPlaintext(at: ocrURL)
-        var encryptedOcrText: String?
-        if let ocrText {
+        let ocrText = try readOptionalText(at: ocrURL)
+        var encryptedOcrText = ocrText
+        if let ocrText, capability.allowsContentMutation {
             do { encryptedOcrText = try EncryptionService.encrypt(ocrText) }
             catch {
                 EncryptionService.reportEncryptionFailure(error, context: "磁盘对账图片 OCR")
@@ -992,8 +1072,8 @@ enum FileSyncService {
             }
         }
 
-        var encryptedText: String?
-        if let text = textContent {
+        var encryptedText = textContent
+        if let text = textContent, capability.allowsContentMutation {
             // 旧的 `try?` 会把加密失败静默降级为明文：这里改为显式捕获并走统一上报
             // （日志每个调用点都记，用户提示每启动最多一次），与其余加密回退点同口径
             do {
@@ -1015,6 +1095,13 @@ enum FileSyncService {
             encryptedOcrText: encryptedOcrText,
             entryID: readEntryIdentity(in: AudioRecording.resolveFolderURL(forFolderName: folderName))
         ))
+    }
+
+    private static func readOptionalText(at url: URL) throws -> String? {
+        let stored: String
+        do { stored = try String(contentsOf: url, encoding: .utf8) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile { return nil }
+        return try EncryptionService.decryptStoredText(stored)
     }
 
     private static func readEntryIdentity(in folder: URL) -> UUID? {
@@ -1744,7 +1831,7 @@ enum FileSyncService {
         return try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
     }
 
-    private static func readTranscript(at url: URL) throws -> [AudioRecording.TranscriptSnapshotItem] {
+    private static func readTranscript(at url: URL, capability: PersistenceCapability = .readWrite) throws -> [AudioRecording.TranscriptSnapshotItem] {
         let stored = try String(contentsOf: url, encoding: .utf8)
         let plain = try EncryptionService.decryptStoredText(stored)
         guard let items = try JSONSerialization.jsonObject(with: Data(plain.utf8)) as? [[String: Any]] else {
@@ -1754,7 +1841,7 @@ enum FileSyncService {
             try Task.checkCancellation()
             let text = item["text"] as? String ?? ""
             var stored = text
-            if !text.isEmpty {
+            if !text.isEmpty, capability.allowsContentMutation {
                 do { stored = try EncryptionService.encrypt(text) }
                 catch { EncryptionService.reportEncryptionFailure(error, context: "转写片段") }
             }
@@ -1774,7 +1861,8 @@ enum FileSyncService {
     private static func loadTranscriptIfNeeded(
         for recording: AudioRecording,
         context: ModelContext,
-        replaceExisting: Bool = false
+        replaceExisting: Bool = false,
+        capability: PersistenceCapability = .readWrite
     ) async -> Bool {
         guard replaceExisting || recording.segments.isEmpty else { return false }
 
@@ -1785,7 +1873,7 @@ enum FileSyncService {
         let versionBefore = TranscriptEntryVersion(recording: recording)
         let sourceDate = modificationDate(of: url)
 
-        let read = Task.detached(priority: .userInitiated) { try readTranscript(at: url) }
+        let read = Task.detached(priority: .userInitiated) { try readTranscript(at: url, capability: capability) }
         let prepared = await withTaskCancellationHandler { try? await read.value } onCancel: { read.cancel() }
 
         guard let prepared else {
@@ -1816,7 +1904,8 @@ enum FileSyncService {
     private static func loadSummaryIfNeeded(
         for recording: AudioRecording,
         context: ModelContext,
-        replaceExisting: Bool = false
+        replaceExisting: Bool = false,
+        capability: PersistenceCapability = .readWrite
     ) async -> Bool {
         guard replaceExisting || recording.summary == nil || recording.summary?.isEmpty == true else {
             return false
@@ -1828,7 +1917,7 @@ enum FileSyncService {
             generatedAt: recording.summaryGeneratedAt, content: recording.summary
         )
 
-        let prepared = await loadEncryptedMirrorFile(at: url)
+        let prepared = await loadEncryptedMirrorFile(at: url, capability: capability)
         if prepared.encrypted == nil, prepared.plain == nil {
             if FileManager.default.fileExists(atPath: url.path) {
                 logger.warning("总结文件解析失败: \(url.lastPathComponent)")
@@ -1863,7 +1952,8 @@ enum FileSyncService {
     private static func loadVisualSummaryIfNeeded(
         for recording: AudioRecording,
         context: ModelContext,
-        replaceExisting: Bool = false
+        replaceExisting: Bool = false,
+        capability: PersistenceCapability = .readWrite
     ) async -> Bool {
         guard replaceExisting || recording.visualSummary == nil
                 || recording.visualSummary?.isEmpty == true else { return false }
@@ -1873,7 +1963,7 @@ enum FileSyncService {
             generatedAt: recording.visualSummaryGeneratedAt, content: recording.visualSummary
         )
 
-        let prepared = await loadEncryptedMirrorFile(at: url)
+        let prepared = await loadEncryptedMirrorFile(at: url, capability: capability)
         guard prepared.encrypted != nil || prepared.plain != nil else { return false }
 
         // 提交前重新校验：条目仍存在且期间未变化，否则丢弃本次结果
@@ -1899,7 +1989,7 @@ enum FileSyncService {
     /// 返回值全为 Sendable（String?），不把 SwiftData 模型带进后台闭包；
     /// 解密失败时视为明文（向后兼容旧版明文文件），加密失败时仍然明文写入不丢内容
     private static func loadEncryptedMirrorFile(
-        at url: URL
+        at url: URL, capability: PersistenceCapability = .readWrite
     ) async -> (encrypted: String?, plain: String?) {
         guard FileManager.default.fileExists(atPath: url.path) else { return (nil, nil) }
 
@@ -1907,6 +1997,7 @@ enum FileSyncService {
             guard let text = EncryptionService.decryptFileOrPlaintext(at: url), !text.isEmpty else {
                 return (nil, nil)
             }
+            guard capability.allowsContentMutation else { return (nil, text) }
             do {
                 return (try EncryptionService.encrypt(text), text)
             } catch {

@@ -19,7 +19,7 @@ struct RecordingElapsedLabel: View {
 
     var body: some View {
         Text(Self.formatted(viewModel.recordingElapsed))
-            .font(.caption.monospacedDigit())
+            .font(.body.monospacedDigit().weight(.medium))
     }
 
     /// mm:ss / h:mm:ss 格式化（供本视图与徽章复用）

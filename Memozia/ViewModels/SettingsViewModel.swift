@@ -2,6 +2,22 @@ import Foundation
 import Observation
 import KeychainAccess
 
+@MainActor
+struct WhisperAPIKeyStore {
+    var read: () -> STTConfigSnapshot.APIKeyReadResult
+    var write: (String) throws -> Void
+    var remove: () throws -> Void
+
+    static var live: Self {
+        let keychain = Keychain(service: "app.memozia").accessibility(.afterFirstUnlock)
+        return Self(
+            read: STTConfigSnapshot.readWhisperAPIKeyResult,
+            write: { try keychain.set($0, key: "whisper_api_key") },
+            remove: { try keychain.remove("whisper_api_key") }
+        )
+    }
+}
+
 /// 设置管理 ViewModel
 @MainActor
 @Observable
@@ -15,7 +31,14 @@ final class SettingsViewModel {
     var whisperModelPath: String = WhisperModelFolder.defaultPath
     /// Whisper 模型下载源（HuggingFace 官方 / HF-Mirror 镜像），默认镜像
     var whisperModelSource: WhisperModelSource = WhisperModelSource.defaultValue
-    var whisperAPIKey: String = ""
+    var whisperAPIKey: String = "" {
+        didSet {
+            if !isLoadingAPIKey, oldValue != whisperAPIKey { hasEditedAPIKey = true }
+        }
+    }
+    private(set) var whisperAPIKeyReadResult: STTConfigSnapshot.APIKeyReadResult = .absent
+    @ObservationIgnored private var isLoadingAPIKey = false
+    @ObservationIgnored private var hasEditedAPIKey = false
     var whisperBaseURL: String = "https://api.openai.com/v1"
     var whisperLanguage: String = WhisperLanguage.zh.rawValue  // 默认简体中文
 
@@ -122,19 +145,16 @@ final class SettingsViewModel {
     }
 
     // Keychain
-    private let keychain = Keychain(service: "app.memozia")
-        .accessibility(.afterFirstUnlock)
-    private enum KeychainKeys {
-        static let whisperAPIKey = "whisper_api_key"
-    }
+    private let apiKeyStore: WhisperAPIKeyStore
 
     // UserDefaults
     private let defaults: UserDefaults
 
     // MARK: - 初始化
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, apiKeyStore: WhisperAPIKeyStore = .live) {
         self.defaults = defaults
+        self.apiKeyStore = apiKeyStore
         loadSettings()
     }
 
@@ -177,7 +197,15 @@ final class SettingsViewModel {
 
         // API Key 从 Keychain 读取
         if !AppRuntime.isIsolatedInterfaceTest {
-            self.whisperAPIKey = (try? keychain.get(KeychainKeys.whisperAPIKey)) ?? ""
+            isLoadingAPIKey = true
+            whisperAPIKeyReadResult = apiKeyStore.read()
+            if case .value(let key) = whisperAPIKeyReadResult { whisperAPIKey = key }
+            else { whisperAPIKey = "" }
+            hasEditedAPIKey = false
+            isLoadingAPIKey = false
+            if whisperAPIKeyReadResult.isReadFailed {
+                showErrorMessage(String(localized: "暂时无法读取密钥（钥匙串不可用），稍后会自动重试。"))
+            }
         }
 
         // Active LLM Config ID
@@ -232,15 +260,15 @@ final class SettingsViewModel {
         // PII 去标识化
         defaults.set(enablePIIScrub, forKey: Keys.enablePIIScrub)
 
-        // API Key 保存到 Keychain
-        do {
-            if whisperAPIKey.isEmpty {
-                try keychain.remove(KeychainKeys.whisperAPIKey)
-            } else {
-                try keychain.set(whisperAPIKey, key: KeychainKeys.whisperAPIKey)
+        // 普通参数保存不触碰凭据。空输入保留原密钥，清除由独立操作完成。
+        if hasEditedAPIKey, !whisperAPIKey.isEmpty {
+            do {
+                try apiKeyStore.write(whisperAPIKey)
+                whisperAPIKeyReadResult = .value(whisperAPIKey)
+                hasEditedAPIKey = false
+            } catch {
+                showErrorMessage(String(localized: "API Key 保存失败，请检查钥匙串访问权限后重试。"))
             }
-        } catch {
-            showErrorMessage(String(localized: "API Key 保存失败，请检查钥匙串访问权限后重试。"))
         }
 
         if let id = activeLLMConfigID {
@@ -261,6 +289,20 @@ final class SettingsViewModel {
     }
 
     // MARK: - 安全校验
+
+    func clearWhisperAPIKey() {
+        guard !AppRuntime.isIsolatedInterfaceTest else { return }
+        do {
+            try apiKeyStore.remove()
+            isLoadingAPIKey = true
+            whisperAPIKey = ""
+            isLoadingAPIKey = false
+            whisperAPIKeyReadResult = .absent
+            hasEditedAPIKey = false
+        } catch {
+            showErrorMessage(String(localized: "API Key 保存失败，请检查钥匙串访问权限后重试。"))
+        }
+    }
 
     /// Whisper Base URL 是否安全（HTTPS 或 localhost HTTP）
     var isWhisperBaseURLSecure: Bool {

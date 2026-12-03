@@ -19,7 +19,8 @@ Record / import audio or video
 - Text, image, clipboard notes, and confirmed screenshots share `QuickNote`; screenshots are not a separate persistent entity. Chinese-interface text notes can use macOS voices to synthesize speech and export WAV/M4A; see [Views](11-Views.md), §8.1.
 - Video entries preserve the original video and extracted audio. The Visual tab combines playback, cached keyframes, and manually initiated visual analysis on the transcription timeline.
 - macOS integration includes the menu bar, global capture shortcuts, microphone and meeting-app mute detection, and Dock visibility.
-- Files are authoritative; SwiftData is an index. Encryption and cloud text de-identification have distinct boundaries; see [Sync and Security](08-Sync-and-Security.md).
+- Files are authoritative and SwiftData is an index. Transient sessions browse without repairing files. An incomplete disk reconciliation pauses background processing. See [Sync and Security](08-Sync-and-Security.md) for encryption and remote-text privacy boundaries.
+- Background summaries retain the approved model endpoint. A missing configuration or changed endpoint leaves the job pending with a visible error. See [Views](11-Views.md) for library navigation and draft preservation, and [Build and Run](13-Build-and-Run.md) for distribution checks.
 - The app and its tests target macOS only. iOS support and the iOS Share Extension have been removed.
 
 ## Navigation

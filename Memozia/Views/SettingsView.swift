@@ -1008,6 +1008,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                     SecureField("API Key", text: $settingsVM.whisperAPIKey)
                         .textFieldStyle(.roundedBorder)
+                    Button("清除 API Key", role: .destructive) { settingsVM.clearWhisperAPIKey() }
 
                     TextField("Base URL", text: $settingsVM.whisperBaseURL)
                         .textFieldStyle(.roundedBorder)
@@ -1805,11 +1806,10 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 24) {
                 Spacer()
-                Image("Logo")
+                Image(nsImage: NSApplication.shared.applicationIconImage)
                     .resizable()
                     .scaledToFit()
                     .frame(width: 80, height: 80)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
                 Text(verbatim: "Memozia").font(.largeTitle).fontWeight(.bold)
                 if let chineseName = AppBranding.chineseName {
                     Text(verbatim: chineseName).font(.title3).foregroundStyle(.secondary)

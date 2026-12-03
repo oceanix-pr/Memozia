@@ -133,6 +133,55 @@ struct BackgroundTaskQueueTests {
     }
 
     @MainActor
+    @Test("主队列缺失时从备份入队，保留待办、失败区及执行标记")
+    func missingPrimaryEnqueuePreservesBackup() throws {
+        try withIsolatedStorage { storage in
+            let first = entry("20261201090000")
+            let failed = entry("20261201090100")
+            #expect(BackgroundTaskQueue.saveToDisk(BackgroundTaskQueueData(
+                tasks: [first], inProgressID: first.id, failedEntries: [failed]
+            )))
+            try FileManager.default.removeItem(at: queueURL(in: storage))
+            #expect(BackgroundTaskQueue.enqueue(entry("20261201090200")))
+            let data = BackgroundTaskQueue.loadFromDisk()
+            #expect(data.tasks.count == 2 && data.tasks.contains { $0.id == first.id })
+            #expect(data.failedEntries.map(\.id) == [failed.id])
+            #expect(data.inProgressID == first.id)
+        }
+    }
+
+    @MainActor
+    @Test("主队列缺失时认领备份任务不会清空其它任务")
+    func missingPrimaryClaimRestoresBackup() throws {
+        try withIsolatedStorage { storage in
+            let first = entry("20261201090000")
+            let second = entry("20261201090100")
+            #expect(BackgroundTaskQueue.enqueue(first))
+            #expect(BackgroundTaskQueue.enqueue(second))
+            try FileManager.default.removeItem(at: queueURL(in: storage))
+            let claim = try #require(try BackgroundTaskQueue.peekFirstReadyResult().get())
+            #expect(BackgroundTaskQueue.markInProgress(id: claim.id))
+            let data = BackgroundTaskQueue.loadFromDisk()
+            #expect(data.tasks.count == 2 && data.inProgressID == claim.id)
+            #expect(BackgroundTaskQueue.removeEntry(id: claim.id))
+            #expect(BackgroundTaskQueue.loadFromDisk().tasks.map(\.id) == [second.id])
+        }
+    }
+
+    @MainActor
+    @Test("主文件缺失且备份损坏时保留备份并拒绝修改")
+    func damagedOnlyBackupRejectsMutation() throws {
+        try withIsolatedStorage { storage in
+            let damaged = Data("damaged backup".utf8)
+            try damaged.write(to: backupURL(in: storage))
+            if case .loaded = BackgroundTaskQueue.readResult() { Issue.record("损坏备份不能视为空队列") }
+            #expect(!BackgroundTaskQueue.enqueue(entry("20261201090200")))
+            #expect(!FileManager.default.fileExists(atPath: queueURL(in: storage).path))
+            #expect(try Data(contentsOf: backupURL(in: storage)) == damaged)
+        }
+    }
+
+    @MainActor
     @Test("拿不到跨进程锁时明确失败，且不写盘")
     func testLockContentionFailsWithoutUnlockedWrite() throws {
         try withIsolatedStorage { storage in
@@ -251,7 +300,10 @@ struct BackgroundTaskQueueTests {
         }
 
         #expect(BackgroundTaskQueue.enqueue(entry("20260920090200")) == false)
-        #expect(BackgroundTaskQueue.hasEntries() == false)
+        #expect(BackgroundTaskQueue.hasEntries(), "无法读取时保守保留续跑意图")
+        if case .success = BackgroundTaskQueue.hasEntriesResult() {
+            Issue.record("路径不可读必须返回失败")
+        }
     }
 
     @Test("旧队列文件缺少 failedEntries 与重试字段时仍可解码（不丢任务）")

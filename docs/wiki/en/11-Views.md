@@ -54,19 +54,22 @@ body = dialogLayers
 - **Selection:** `ListItem.recording(AudioRecording)` / `.quickNote(QuickNote)` supports Pro multi-selection for deletion/export.
 - **Export:** Separate Markdown/PDF choices for transcripts and summaries, plus copying text and original audio export. `MarkdownPDFRenderer` lays out off the main thread before showing `fileExporter`, so errors appear before choosing a destination.
 
+The empty library and an unselected detail show recording, import, and new-note actions. They wrap vertically in narrow windows. The toolbar keeps recording/capture above the sidebar, with import, new note, refresh, and processing queue in the main toolbar. The note editor uses ⌘Return to save and Escape to cancel. A failed save shows the cause in the editor and preserves the draft. Clipboard creation is available while the editor is empty. Shared metadata colors adapt to light/dark appearance and increased contrast. Reduced Motion disables added state, search-jump, and image-zoom animations.
+
 ## 3. RecordingListView
 
 | Feature | Behavior |
 |---|---|
-| Layout | `.listStyle(.sidebar)`, custom search above the list, toolbar, multi-selection binding |
-| Search | Replaces system `.searchable`, which otherwise crowds macOS window toolbar actions. macOS 26+ uses `glassEffect(.regular.interactive())`; older systems use rounded `.quaternary` fill. ⌘F focuses; Escape first clears then unfocuses. Preserve filtering, 300 ms debounce, and `.id("filter-…")` rebuilding |
+| Layout | Native `.listStyle(.sidebar)` and multi-selection. The sidebar prefers 320 pt and can be resized between 240 and 400 pt. |
+| Search | Filter the sidebar from a field at its top. ⌘F focuses it and Escape clears before releasing focus. Debounce typing by 300 ms and restore the list immediately on clear. Progress and read errors appear near the field. Use system glass on macOS 26 or later, with an opaque fallback on earlier systems and when Reduce Transparency or Increase Contrast is enabled. Shorten the placeholder when a full translation does not fit. |
 | Window title | Memozia · 闻墨集 |
 | Groups | Month sections with `expandedBinding` |
-| Rows | `deletableRenamableRow`, inline rename, swipe delete, transcription status badges |
+| Rows | Shared `LibraryEntryRow`, inline rename, and swipe delete. `EntryIcon` distinguishes four media sources. `LibraryRowStatus` prioritizes pending, running, and failed transcription before extracted-task counts or summary status. A count means all extracted tasks. |
+| Full-text search | A per-sidebar `FullTextSearch.Index` reads recordings, notes, and tasks in background batches. Decrypted text remains in a 24 MiB memory cache. Results retain recording timestamps for seeking. Month-section identity includes ordered entry IDs, preserving selection and unaffected expansion states. |
 
 ## 4. RecordingDetailView
 
-The toolbar, AVAudioPlayer wrapper, seek controls, and Transcript/Summary tabs form the recording view. Pro video entries also expose the Visual tab, governed by `availableTabs(experience:hasVideoAttachment:)`. A shared `LLMModelSelectorBar` below the tabs appears for Summary/Visual, not transcription. It replaces duplicate selectors and persists the global active model. One-click processing sits at the right of the playback bar and requires preview confirmation.
+`EntryDetailTitle` displays and renames the title. The next row contains play/pause, elapsed time, a seek slider, total duration, and one-click processing. The action moves below the controls when space is limited. `AudioPlayerState` wraps AVPlayer. `WaveformStrip` uses local peaks from `WaveformAnalyzer` and supports click/drag seeking. Loading and read failures remain distinct. An absent source hides the waveform. Transcript and Summary use separate tabs, with Visual added for Pro video entries through `availableTabs(experience:hasVideoAttachment:)`. Pro Summary and Visual share `LLMModelSelectorBar`. Model changes persist the global active configuration. One-click processing opens a preview before enqueueing.
 
 After saving capture, RootView shows a non-modal information/warning banner for eight seconds. View Details selects the entry and expands `captureReportSection`. The detail page reads `capture_report.json` to show track interruption ranges, recovery state, and mute evidence; read failure is visible rather than treated as a clean capture. Unresolved live issues retain a banner and device-check action. Actual save failures retain an error dialog and Finder action.
 
@@ -76,11 +79,11 @@ After saving capture, RootView shows a non-modal information/warning banner for 
 |---|---|
 | Display/edit | Toggle Markdown and TextEditor; increment `transcriptVersion` after saving to rebuild cache |
 | Rendering | Segment count, matching-text highlighting, MarkdownView |
-| Actions | Edit, TextFindReplace, search, copy, speaker/voiceprint registration, save draft |
+| Actions | Search, transcription, copy, editing, and supported voiceprint registration. Return advances through matches and Escape clears the query. Search and action buttons move to separate rows in a narrow window. Edit mode offers find/replace, cancel, and save. |
 
 ## 6. SummaryView
 
-The body combines streaming output, editing, task list, and sheets; model selection is shared by the parent. `StreamingMarkdownView` batches at most every 200 ms, parses in the background, cancels parsing when leaving, and switches to final rendering on completion. Explicit Meeting Summary/Overview Summary buttons become regeneration buttons when content exists and are disabled while running. Other actions copy, edit, extract tasks, review the task sheet, and confirm writing to Reminders.
+The body combines streaming output, editing, tasks, and sheets. `StreamingMarkdownView` batches output at most every 200 ms and parses it in the background. Standard mode offers a single summary action. Pro exposes Meeting Summary and Overview Summary. Compact buttons keep distinct group/text symbols and tooltips. History, copying, editing, task extraction, and confirmed Reminders export remain available according to state.
 
 ## 7. VideoUnderstandingView
 
@@ -88,7 +91,7 @@ The Visual page embeds video playback, starts visual analysis manually, labels i
 
 ## 8. QuickNoteDetailView
 
-Image preview or text editing, streaming summary, tasks, rename, and deletion mirror the recording-detail structure for `QuickNote`. One-click processing beside task extraction previews overview summary → tasks before enqueueing. The model picker calls `SettingsViewModel.setActiveLLMConfig`; it shares persistent global selection with settings and recording detail.
+Notes share `EntryDetailTitle` with recordings. Summary generation, task extraction, and one-click processing sit below the title. Only one-click processing uses the prominent style. It previews overview summary → tasks before enqueueing. Model selection and actions wrap when needed. `SettingsViewModel.setActiveLLMConfig` persists the shared active model. An empty task area uses one labeled Add Task action.
 
 ### 8.1 Text-to-speech
 

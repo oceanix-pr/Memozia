@@ -124,17 +124,12 @@ struct RecordingDetailView: View {
     @State private var selectedTab: DetailTab = .transcript
     @State private var selectedLLMConfig: LLMConfig?
     @State private var playerState: AudioPlayerState?
-    @State private var isEditingTitle = false
-    @State private var titleDraft = ""
     /// 音频原件是否存在：`fileExists` 曾在 body 内每次求值都做同步 stat，
     /// 而播放进度每 0.5s 触发一次 body 重算；改为切换录音时算一次并缓存
     @State private var audioFileExistsCache = false
     /// 当前录音的声波包络；nil 表示分析中或无法读取音频，由完成标记区分
     @State private var waveform: AudioWaveform?
     @State private var waveformAnalysisFinished = false
-    /// 「一键处理」按钮实测宽度：标题行为它留出等宽空白，使播放控制落在状态正上方
-    @State private var oneClickButtonWidth: CGFloat = 0
-    @FocusState private var titleFieldFocused: Bool
 
     private struct PlaybackSource: Equatable {
         let fileURL: URL
@@ -143,12 +138,6 @@ struct RecordingDetailView: View {
 
     /// 临时模式（不落盘）：禁用全部编辑/分析入口，只保留浏览、播放、复制、导出
     private var isReadOnly: Bool { viewModel.persistence.capability.isTransient }
-
-    /// 标题行右侧需要为「一键处理」预留的空白：按钮实测宽度 + 状态行的行列间距（8），
-    /// 让播放控制与状态右对齐、落在状态正上方，而不是落到「一键处理」上方
-    private var oneClickButtonReserve: CGFloat {
-        oneClickButtonWidth > 0 ? oneClickButtonWidth + 8 : 0
-    }
 
     /// 页签顺序即视频条目的处理链路：转写 → 画面（抽帧/判定/画面要点）→ 总结；
     /// 声明顺序与 availableTabs 保持一致
@@ -236,10 +225,6 @@ struct RecordingDetailView: View {
             tabContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle("")
-        #if os(macOS)
-        .navigationSubtitle("")
-        #endif
         .task(id: PlaybackSource(fileURL: recording.fileURL, audioRemovedAt: recording.audioRemovedAt)) {
             prepareForRecordingSwitch()
             await loadWaveform()
@@ -420,11 +405,12 @@ struct RecordingDetailView: View {
     /// 挤在同一个表达式里，触发编译器
     /// `unable to type-check this expression in reasonable time`；拆成小表达式后逐块推断
     private var tabPicker: some View {
-        Picker("", selection: $selectedTab) {
+        Picker("录音", selection: $selectedTab) {
             ForEach(availableTabs, id: \.self) { tab in
                 Text(tab.localizedTitle).tag(tab)
             }
         }
+        .labelsHidden()
         .pickerStyle(.segmented)
         .padding(.horizontal)
         .padding(.vertical, 10)
@@ -502,183 +488,172 @@ struct RecordingDetailView: View {
     }
 
     // MARK: - 顶部播放器栏
-    @ViewBuilder
+
     private var headerBar: some View {
-        VStack(spacing: 6) {
-            // 标题行 + 播放控制合并为一行
-            HStack(spacing: 12) {
-                // 可编辑标题
-                if isEditingTitle {
-                    TextField("标题", text: $titleDraft, onCommit: commitTitle)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.headline)
-                        .focused($titleFieldFocused)
-                        .onAppear { titleFieldFocused = true }
-                } else {
-                    HStack(spacing: 4) {
-                        Text(recording.fileName)
-                            .font(.headline)
-                            .lineLimit(1)
-                        Image(systemName: "pencil")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                        #if os(macOS)
-                        // 视频导入而来的录音：音轨可转写，原始视频同文件夹留存，一键交给系统播放器
-                        if let videoURL = recording.videoFileURL,
-                           FileManager.default.fileExists(atPath: videoURL.path) {
-                            Button {
-                                NSWorkspace.shared.open(videoURL)
-                            } label: {
-                                Image(systemName: "play.tv")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            .help("打开原始视频")
-                            // .help 只提供鼠标 tooltip；纯图标按钮需补语义标签
-                            .accessibilityLabel(Text("打开原始视频"))
-                        }
-                        #endif
-                    }
-                    .onTapGesture {
-                        startEditingTitle()
-                    }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                EntryDetailTitle(item: .recording(recording), isReadOnly: isReadOnly) { title in
+                    viewModel.updateRecordingTitle(recording, newTitle: title, context: modelContext)
                 }
-
-                Spacer()
-
-                if experience == .pro, fileExists, !recording.folderName.isEmpty, let onCleanupAudio {
-                    Button(role: .destructive, action: onCleanupAudio) {
-                        Label("清理录音", systemImage: "trash.slash")
+                .id(recording.id)
+                Spacer(minLength: 0)
+                transcriptionStatus
+                #if os(macOS)
+                if let videoURL = recording.videoFileURL,
+                   FileManager.default.fileExists(atPath: videoURL.path) {
+                    Button {
+                        NSWorkspace.shared.open(videoURL)
+                    } label: {
+                        EntryActionIcon("打开原始视频", systemImage: "play.tv")
                     }
                     .buttonStyle(.borderless)
+                    .help("打开原始视频")
+                }
+                #endif
+                if experience == .pro, fileExists, !recording.folderName.isEmpty, let onCleanupAudio {
+                    Button(role: .destructive, action: onCleanupAudio) {
+                        EntryActionIcon("清理录音", systemImage: "trash.slash")
+                    }
+                    .buttonStyle(.borderless)
+                    .help("清理录音")
                     .disabled(isReadOnly || MediaCleanupService.shared.isRunning)
                 }
-
-                // 播放控制（右侧）
-                if fileExists, let state = playerState {
-                    Button { state.togglePlayPause() } label: {
-                        Image(systemName: state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.tint)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(state.isPlaying ? "暂停" : "播放")
-
-                    // 时间文本抽成独立子视图：currentTime 每 0.5s 变化，若在本视图 body
-                    // 直接读取，会让整个详情树（转写/画面/总结）2 次/秒重建
-                    PlaybackTimeLabel(state: state)
-                        // 状态行末尾是「一键处理」按钮；此处留出等宽空白，
-                        // 让播放控制与状态右对齐、落在状态正上方
-                        .padding(.trailing, oneClickButtonReserve)
-                }
             }
 
-            // 进度条 + 状态（合并为一行），下方接声波图
-            if fileExists {
-                VStack(spacing: 4) {
-                    HStack(spacing: 8) {
-                        if let state = playerState, state.duration > 0 {
-                            // 进度条同样抽成子视图，隔离 currentTime 依赖
-                            PlaybackProgressSlider(state: state)
-                        }
-
-                        // 状态指示（紧凑）
-                        HStack(spacing: 4) {
-                            Circle().fill(statusColor).frame(width: 6, height: 6)
-                            Text(statusText).font(.caption2).foregroundStyle(.tertiary)
-                        }
-                        // 「一键处理」置于状态（转写中...）右侧：转写（若有）→ 画面分析（录屏）→ 总结 → 拆解待办
-                        if let onOneClick {
-                            Button {
-                                onOneClick()
-                            } label: {
-                                Label("一键处理", systemImage: "wand.and.stars")
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.regular)
-                            .help(experience == .pro ? "一键处理：转写 → 画面分析 → 总结 → 拆解待办" : "转写、总结、待办一次跑完")
-                            .disabled(isReadOnly)
-                            // 实测按钮宽度，回传给标题行做对齐留白（见 oneClickButtonReserve）
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { oneClickButtonWidth = $0 }
-                        }
+            if fileExists, let state = playerState {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 14) {
+                        PlaybackControls(state: state)
+                        oneClickButton.fixedSize()
                     }
-
-                    // 声波图：直接挂在播放进度条下方，一眼看出哪里有声、哪里静音；
-                    // 点击/拖动即跳转。数据源是离线解码的峰值包络（见 WaveformAnalyzer）
-                    if let state = playerState {
-                        WaveformStrip(state: state, waveform: waveform, isLoading: !waveformAnalysisFinished)
-                            .padding(.top, 2)
+                    VStack(alignment: .trailing, spacing: 6) {
+                        PlaybackControls(state: state)
+                        oneClickButton
                     }
                 }
+                WaveformStrip(state: state, waveform: waveform, isLoading: !waveformAnalysisFinished)
+            } else if !fileExists {
+                Label("录音文件已删除", systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout)
+                    .foregroundStyle(EntryColor.metadata)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var oneClickButton: some View {
+        if let onOneClick {
+            Button("一键处理", systemImage: "wand.and.stars", action: onOneClick)
+                .buttonStyle(.borderedProminent)
+                .help(experience == .pro ? "一键处理：转写 → 画面分析 → 总结 → 拆解待办" : "转写、总结、待办一次跑完")
+                .disabled(isReadOnly)
+        }
+    }
+
+    private var fileExists: Bool { audioFileExistsCache }
+
+    private var transcriptionStatus: some View {
+        let status = recording.transcriptionStatus
+        let title: LocalizedStringKey
+        let symbol: String
+        switch status {
+        case .pending:    (title, symbol) = ("等待转写", "clock")
+        case .processing: (title, symbol) = ("转写中", "waveform")
+        case .completed:  (title, symbol) = ("已转写", "checkmark.circle")
+        case .failed:     (title, symbol) = ("转写失败", "exclamationmark.triangle.fill")
+        }
+        return ViewThatFits(in: .horizontal) {
+            Label(title, systemImage: symbol).fixedSize()
+            Label(title, systemImage: symbol).labelStyle(.iconOnly)
+        }
+        .help(title)
+        .font(.callout)
+        .foregroundStyle(EntryColor.metadata)
+    }
+}
+
+/// 录音和笔记使用相同的标题编辑方式。按条目 ID 重建，切换时不沿用另一条的草稿。
+struct EntryDetailTitle: View {
+    let item: ListItem
+    let isReadOnly: Bool
+    let onRename: (String) -> Void
+    @State private var isEditing = false
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            EntryIcon(item: item)
+            if isEditing && !isReadOnly {
+                TextField("标题", text: $draft)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($focused)
+                    .onAppear { focused = true }
+                    .onSubmit {
+                        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !name.isEmpty && name != item.title { onRename(name) }
+                        isEditing = false
+                    }
+                    .onExitCommand { isEditing = false }
+            } else if isReadOnly {
+                title
             } else {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.caption)
-                    Text("录音文件已删除")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    HStack(spacing: 4) {
-                        Circle().fill(statusColor).frame(width: 6, height: 6)
-                        Text(statusText).font(.caption2).foregroundStyle(.tertiary)
+                Button {
+                    draft = item.title
+                    isEditing = true
+                } label: {
+                    HStack(spacing: 6) {
+                        title
+                        Image(systemName: "pencil")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
+                    .frame(minHeight: 28)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("重命名")
+                .accessibilityHint("重命名")
+                .accessibilityIdentifier("entry.rename")
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
-        .background(.bar)
+        .font(.title2.weight(.semibold))
+        .frame(minHeight: 28)
     }
 
-    /// 录音文件是否仍然存在于磁盘
-    private var fileExists: Bool {
-        audioFileExistsCache
+    private var title: some View {
+        Text(item.title)
+            .multilineTextAlignment(.leading)
+            .lineLimit(2)
+            .truncationMode(.middle)
+            .help(item.title)
+    }
+}
+
+/// 命中区放在 Button 的 label 内，图形缩小时仍能用鼠标和键盘操作。
+struct EntryActionIcon: View {
+    let title: LocalizedStringKey
+    let systemImage: String
+
+    init(_ title: LocalizedStringKey, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
     }
 
-    // MARK: - 标题编辑
-
-    private func startEditingTitle() {
-        guard !isReadOnly else { return }
-        titleDraft = recording.fileName
-        isEditingTitle = true
-    }
-
-    private func commitTitle() {
-        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty && trimmed != recording.fileName {
-            viewModel.updateRecordingTitle(recording, newTitle: trimmed, context: modelContext)
-        }
-        isEditingTitle = false
-        titleFieldFocused = false
-    }
-
-    private var statusColor: Color {
-        switch recording.transcriptionStatus {
-        case .pending:    return .secondary
-        case .processing: return .blue
-        case .completed:  return .green
-        case .failed:     return .red
-        }
-    }
-
-    private var statusText: String {
-        switch recording.transcriptionStatus {
-        case .pending:    return String(localized: "等待转写")
-        case .processing: return String(localized: "转写中...")
-        case .completed:  return String(localized: "已完成")
-        case .failed:     return String(localized: "转写失败")
-        }
+    var body: some View {
+        Label(title, systemImage: systemImage)
+            .labelStyle(.iconOnly)
+            .frame(minWidth: 28, minHeight: 28)
+            .contentShape(Rectangle())
     }
 }
 
 // MARK: - 共享 LLM 模型选择条（详情页总结/画面页签顶部一份）
 
-/// 录音/视频详情页的模型选择器：原为 SummaryView 与 VideoUnderstandingView 各自
-/// 实现一份（绑定同一选中状态，视觉上被误读为“两个下拉框”），现统一到页签栏下方。
-/// Menu 显式隐藏系统展开指示器，只保留 label 内自绘 ⌄，避免双箭头观感。
-/// 图片/文字笔记（QuickNote）的选择条不在本次范围，维持原样。
+/// 使用带可见标签和系统展开指示器的原生 Picker。
 struct LLMModelSelectorBar: View {
     let llmConfigs: [LLMConfig]
     @Binding var selectedLLMConfig: LLMConfig?
@@ -687,86 +662,80 @@ struct LLMModelSelectorBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Label("模型", systemImage: "cpu")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            Picker(selection: $selectedLLMConfig) {
+            Picker("模型", selection: $selectedLLMConfig) {
                 Text("内置 Qwen3.5-2B").tag(LLMConfig.builtInQwen as LLMConfig?)
                 Divider()
                 ForEach(llmConfigs) { config in
                     Text(config.name).tag(config as LLMConfig?)
                 }
-            } label: {
-                // ✅ 关键：label 留空，不写任何内容
-                EmptyView()
             }
             .pickerStyle(.menu)
-            .menuIndicator(.hidden)
-            // 自定义外观直接加在 Picker 上
-            .frame(width: 180) // 可选：限制宽度避免空白占位
-            Spacer()
+            .frame(maxWidth: 280)
+            .layoutPriority(1)
+            Spacer(minLength: 0)
 
             if let config = selectedLLMConfig {
-                HStack(spacing: 6) {
-                    if showsVisionBadge {
-                        Label(config.supportsVision ? "图片理解" : "本地 OCR",
-                              systemImage: config.supportsVision ? "eye" : "text.viewfinder")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.quaternary.opacity(0.3))
-                            .clipShape(Capsule())
-                    }
-                    HStack(spacing: 4) {
-                        Image(systemName: config.isLocal ? "house" : "cloud")
-                            .font(.caption2)
-                        Text(config.isLocal ? "本地" : "云端")
-                            .font(.caption2)
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(.quaternary.opacity(0.3))
-                    .clipShape(Capsule())
+                ViewThatFits(in: .horizontal) {
+                    modelCapabilities(config).fixedSize()
+                    modelCapabilities(config).labelStyle(.iconOnly)
                 }
+                .font(.callout)
+                .foregroundStyle(EntryColor.metadata)
             }
         }
         .padding(.horizontal)
-        .padding(.vertical, 10)
+        .padding(.vertical, 8)
+    }
+
+    private func modelCapabilities(_ config: LLMConfig) -> some View {
+        HStack(spacing: 10) {
+            if showsVisionBadge {
+                Label(config.supportsVision ? "图片理解" : "本地 OCR",
+                      systemImage: config.supportsVision ? "eye" : "text.viewfinder")
+                    .help(config.supportsVision ? "图片理解" : "本地 OCR")
+            }
+            Label(config.isLocal ? "本地" : "云端", systemImage: config.isLocal ? "house" : "cloud")
+                .help(config.isLocal ? "本地" : "云端")
+        }
     }
 }
 
 // MARK: - 播放进度子视图（隔离 0.5s 的高频刷新）
 
-/// 播放时间文本。`AudioPlayerState.currentTime` 每 0.5s 变化；把读取放在独立子视图里，
-/// 使 @Observable 的失效范围收敛到这一小块，而不是整个 RecordingDetailView 树。
-private struct PlaybackTimeLabel: View {
+/// 只有播放控件和声波图订阅每 0.5 秒变化的时间，正文和标题不跟着重建。
+private struct PlaybackControls: View {
     let state: AudioPlayerState
 
     var body: some View {
-        Text(state.currentTime.formattedAsDuration())
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
-            .frame(minWidth: 50, alignment: .trailing)
-    }
-}
+        HStack(spacing: 8) {
+            Button { state.togglePlayPause() } label: {
+                Label(state.isPlaying ? "暂停" : "播放",
+                      systemImage: state.isPlaying ? "pause.circle.fill" : "play.circle.fill")
+                    .labelStyle(.iconOnly)
+                    .font(.largeTitle)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.tint)
+            .help(state.isPlaying ? "暂停" : "播放")
+            .accessibilityIdentifier("playback.toggle")
 
-/// 播放进度条（同样隔离 currentTime 依赖）
-private struct PlaybackProgressSlider: View {
-    let state: AudioPlayerState
-
-    var body: some View {
-        Slider(
-            value: Binding(
-                get: { state.currentTime },
-                set: { state.seek(to: $0) }
-            ),
-            in: 0...state.duration
-        )
-        .controlSize(.mini)
-        .accessibilityLabel("播放进度")
+            Text(state.currentTime.formattedAsDuration(forceHours: state.duration >= 3600))
+                .fixedSize()
+            if state.duration.isFinite, state.duration > 0 {
+                Slider(value: Binding(get: { state.currentTime }, set: { state.seek(to: $0) }),
+                       in: 0...state.duration)
+                    .frame(minWidth: 64)
+                    .accessibilityLabel("播放进度")
+                    .accessibilityValue(state.currentTime.formattedAsDuration())
+                Text(state.duration.formattedAsDuration())
+                    .foregroundStyle(EntryColor.metadata)
+                    .fixedSize()
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .font(.callout.monospacedDigit())
     }
 }

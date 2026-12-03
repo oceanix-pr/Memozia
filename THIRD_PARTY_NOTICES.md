@@ -39,7 +39,7 @@ ONNX Runtime 自身采用 [MIT](LICENSES/ONNXRuntime-LICENSE.txt)，内嵌组件
 
 ## 运行时下载的模型
 
-内置图文推理使用 MIT 许可的 [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) 与 [mlx-swift](https://github.com/ml-explore/mlx-swift)，对应许可证收录在 [Swift Package 声明](LICENSES/Swift-Package-Notices.txt)。分词复用已锁定的 swift-transformers；模型权重在用户确认后下载。
+内置图文推理使用 MIT 许可的 [mlx-swift-lm](https://github.com/ml-explore/mlx-swift-lm) 与 [mlx-swift](https://github.com/ml-explore/mlx-swift)，对应许可证收录在 [Swift Package 声明](LICENSES/Swift-Package-Notices.txt)。mlx-swift-lm 采用固定上游提交的本地副本，移除了未使用的 Hugging Face 宏集成，来源与修改记录见 [本地补丁说明](Vendor/mlx-swift-lm/MEMOZIA_PATCH.md)。分词复用已锁定的 swift-transformers；模型权重在用户确认后下载。
 
 以下模型不存放在本仓库中，由用户在应用内下载或自行提供：
 

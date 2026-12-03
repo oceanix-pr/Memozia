@@ -484,7 +484,7 @@ enum RuntimeVerification {
 
             let syncResult = await FileSyncService.syncFromDisk(context: context)
             insertedEntries += syncResult.newCount
-            saveFailed = saveFailed || syncResult.saveFailed
+            saveFailed = saveFailed || syncResult.saveFailed || syncResult.status != .completed
         }
 
         // 先取「对账本体」的指标（与基线可比）：flush 属退出前落盘，不计入

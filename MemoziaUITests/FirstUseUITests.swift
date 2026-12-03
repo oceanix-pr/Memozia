@@ -8,6 +8,65 @@ final class FirstUseUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testLibrarySearchAndNoteDraft() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: home) }
+        // 用临时普通文件模拟无法创建子目录的情况，保存会在加密和写入之前失败。
+        let unavailable = home.appendingPathComponent("Entries")
+        try Data().write(to: unavailable, options: .atomic)
+        let app = XCUIApplication()
+        app.launchEnvironment["CFFIXED_USER_HOME"] = home.path
+        app.launchArguments = [
+            "--ui-testing", "--first-use-ui-test", "-ApplePersistenceIgnoreState", "YES",
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-AppInterfaceLanguage", "zh-Hans",
+            "-app_experience_mode", "standard", "-Memozia_storage_directory", unavailable.path,
+            "-hasAcceptedPrivacyPolicy", "YES", "-privacyPolicyVersion", "7.1",
+            "-hasCompletedOnboarding", "NO", "-onboardingCompletedVersion", ""
+        ]
+        app.launch()
+        app.activate()
+        defer { app.terminate() }
+        let newNote = app.buttons["library.newNote"]
+        XCTAssertTrue(newNote.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["firstRecord"].isHittable)
+        XCTAssertTrue(app.buttons["library.import"].isHittable)
+        XCTAssertTrue(app.buttons["toolbar.import"].isHittable)
+        XCTAssertTrue(app.buttons["toolbar.newNote"].isHittable)
+        attach(app.windows.firstMatch, "library-start")
+
+        let search = app.textFields["library.fullTextSearch"]
+        let window = app.windows.firstMatch
+        window.typeKey("f", modifierFlags: .command)
+        search.typeKey("7", modifierFlags: [])
+        XCTAssertEqual(search.value as? String, "7")
+        let clear = app.buttons["library.clearSearch"]
+        XCTAssertTrue(clear.waitForExistence(timeout: 3))
+        XCTAssertGreaterThanOrEqual(clear.frame.width, 28)
+        XCTAssertGreaterThanOrEqual(clear.frame.height, 28)
+        // 输入法状态浮窗消失前，向控件直接发送按键会被 XCUITest 判定为界面中断。
+        XCTAssertTrue(app.dialogs.firstMatch.waitForNonExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(clear.waitForNonExistence(timeout: 3))
+
+        newNote.click()
+        let sheet = app.sheets.firstMatch
+        let save = sheet.buttons["newNote.save"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertFalse(save.isEnabled)
+        let draft = "8"
+        sheet.typeKey(XCUIKeyboardKey(rawValue: draft), modifierFlags: [])
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 3))
+        XCTAssertTrue(app.dialogs.firstMatch.waitForNonExistence(timeout: 5))
+        attachSheet(app, "library-draft")
+        app.typeKey(.return, modifierFlags: .command)
+        let error = sheet.descendants(matching: .any)["newNote.saveError"].firstMatch
+        XCTAssertTrue(error.waitForExistence(timeout: 5))
+        XCTAssertEqual(sheet.textViews.firstMatch.value as? String, draft)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    }
+
     func testGermanFirstUse() throws {
         try checkFirstUse(language: "de", help: "Hilfe", guide: "Erste Schritte",
                           faq: "Besprechungsprotokoll", helpTitle: "Memozia-Hilfe")
@@ -52,6 +111,9 @@ final class FirstUseUITests: XCTestCase {
         app.activate()
         let record = app.buttons["firstRecord"]
         XCTAssertTrue(record.waitForExistence(timeout: 15))
+        attach(app.windows.firstMatch, "\(language)-library")
+        XCTAssertTrue(app.buttons["toolbar.import"].isHittable)
+        XCTAssertTrue(app.buttons["toolbar.newNote"].isHittable)
         let firstGuide = app.descendants(matching: .any)["firstUseGuide"].firstMatch
         XCTAssertTrue(firstGuide.waitForExistence(timeout: 5))
         firstGuide.click()

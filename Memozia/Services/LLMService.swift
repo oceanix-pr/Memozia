@@ -677,19 +677,32 @@ enum LLMService {
     static func generateSummaryFromImage(
         imageData: Data,
         config: LLMConfigSnapshot,
+        piiEnabled: Bool = true,
         onToken: @escaping @Sendable (String) -> Void = { _ in },
         onReasoning: @escaping @Sendable (String) -> Void = { _ in },
         onAttemptStart: @escaping @Sendable () -> Void = {},
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        recognizeText: @Sendable (Data) async throws -> String = { try await VisionOCRService.recognizeText(from: $0) }
     ) async throws -> String {
         guard config.supportsVision else {
-            let ocrText = try await VisionOCRService.recognizeText(from: imageData)
+            let ocrText = try await recognizeText(imageData)
             guard !ocrText.isEmpty else {
                 throw LLMError.parseError
             }
-            return try await generateSummary(
-                transcript: ocrText, config: config, forceOverview: true,
-                onToken: onToken, onReasoning: onReasoning, onAttemptStart: onAttemptStart, session: session)
+            let input = PIITextInput(ocrText, config: config, enabled: piiEnabled)
+            let stream = PIIRestoringStream(mapping: input.mapping, emit: onToken)
+            let reasoning = PIIRestoringStream(mapping: input.mapping, emit: onReasoning)
+            let result = try await generateSummary(
+                transcript: input.text, config: config, forceOverview: true, piiScrubbed: input.wasScrubbed,
+                onToken: { stream.append($0) }, onReasoning: { reasoning.append($0) },
+                onAttemptStart: {
+                    stream.reset()
+                    reasoning.reset()
+                    onAttemptStart()
+                }, session: session)
+            stream.finish()
+            reasoning.finish()
+            return input.restore(result)
         }
 
         try validateSecureURL(for: config)
@@ -745,6 +758,7 @@ enum LLMService {
     static func generateVisualNotes(
         frames: [VideoKeyframe],
         config: LLMConfigSnapshot,
+        piiEnabled: Bool = true,
         completedSegments: [Int: String] = [:],
         onToken: @escaping @Sendable (String) -> Void,
         onReasoning: @escaping @Sendable (String) -> Void = { _ in },
@@ -755,7 +769,8 @@ enum LLMService {
             _ total: Int,
             _ text: String
         ) async -> Void = { _, _, _ in },
-        session: URLSession = .shared
+        session: URLSession = .shared,
+        recognizeText: @Sendable (Data) async throws -> String = { try await VisionOCRService.recognizeText(from: $0) }
     ) async throws -> VisualNotesGenerationResult {
         let chunks = visualChunks(from: frames, perRequest: config.isBuiltIn ? 1 : maxFramesPerVisualRequest)
         guard !chunks.isEmpty else { throw LLMError.noVisualFrames }
@@ -788,7 +803,7 @@ enum LLMService {
                 ocrText = nil
                 intro = visualSegmentIntro(frames: chunk, segment: segment, total: chunks.count)
             } else {
-                guard let text = await Self.ocrFramesText(chunk) else {
+                guard let text = await Self.ocrFramesText(chunk, recognizeText: recognizeText) else {
                     // 本段没有任何可识别文字（空屏、桌面、纯动画）：跳过但不算失败
                     onSegmentProgress(segment + 1, chunks.count)
                     continue
@@ -805,7 +820,7 @@ enum LLMService {
                 onSegmentStart(segment, attempt)
                 do {
                     segmentText = try await performVisualRequest(
-                        config: config, frames: chunk, ocrText: ocrText, intro: intro,
+                        config: config, frames: chunk, ocrText: ocrText, intro: intro, piiEnabled: piiEnabled,
                         reasoningEffort: capabilities?.reasoningOffValue,
                         onToken: onToken, onReasoning: onReasoning, session: session
                     )
@@ -953,11 +968,14 @@ enum LLMService {
 
     /// 逐帧本地 Vision OCR，拼接为带 `**mm:ss**` 时间标注的文字；无任何可识别文字时返回 nil。
     /// 画面要点非视觉模型降级路径：逐帧本地 Vision OCR，无任何可识别文字时返回 nil
-    static func ocrFramesText(_ frames: [VideoKeyframe]) async -> String? {
+    static func ocrFramesText(
+        _ frames: [VideoKeyframe],
+        recognizeText: @Sendable (Data) async throws -> String = { try await VisionOCRService.recognizeText(from: $0) }
+    ) async -> String? {
         var blocks: [String] = []
         blocks.reserveCapacity(frames.count)
         for frame in frames {
-            let recognized = (try? await VisionOCRService.recognizeText(from: frame.jpegData)) ?? ""
+            let recognized = (try? await recognizeText(frame.jpegData)) ?? ""
             let trimmed = recognized.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty {
                 blocks.append("**\(frame.time.formattedAsDuration())** \(trimmed)")
@@ -972,14 +990,16 @@ enum LLMService {
         frames: [VideoKeyframe],
         ocrText: String?,
         intro: String,
+        piiEnabled: Bool,
         reasoningEffort: String?,
         onToken: @escaping @Sendable (String) -> Void,
         onReasoning: @escaping @Sendable (String) -> Void,
         session: URLSession
     ) async throws -> String {
         let userContent: Any
-        if let ocrText {
-            userContent = intro + ocrText
+        let input = PIITextInput(ocrText ?? "", config: config, enabled: ocrText != nil && piiEnabled)
+        if ocrText != nil {
+            userContent = intro + input.text
         } else {
             var parts: [[String: Any]] = [[
                 "type": "text",
@@ -1002,18 +1022,23 @@ enum LLMService {
         }
 
         let request = ChatCompletionRequest(
-            config: config, systemPrompt: config.prompt(.visualNotes),
+            config: config, systemPrompt: config.prompt(.visualNotes) + (input.wasScrubbed ? "\n\n" + piiPlaceholderRule : ""),
             userContent: userContent, stream: true, temperature: 0.3, reasoningEffort: reasoningEffort
         )
         // 多图请求体大 + 视觉模型首 token 慢，与截图总结同一档超时
         let (bytes, _) = try await request.bytes(timeout: 300, session: session)
-        return try await consumeStream(
+        let stream = PIIRestoringStream(mapping: input.mapping, emit: onToken)
+        let reasoning = PIIRestoringStream(mapping: input.mapping, emit: onReasoning)
+        let result = try await consumeStream(
             bytes: bytes,
             request: "画面要点",
             config: config,
-            onToken: onToken,
-            onReasoning: onReasoning
+            onToken: { stream.append($0) },
+            onReasoning: { reasoning.append($0) }
         )
+        stream.finish()
+        reasoning.finish()
+        return input.restore(result)
     }
 
     /// 发送 LLM 前的降采样：长边超过 2048px 时缩到上限并转 JPEG（文字保留度足够），

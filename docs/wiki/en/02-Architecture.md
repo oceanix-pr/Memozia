@@ -111,7 +111,7 @@ Consent-gated lifecycle tasks serialize migration, state reset, disk reconciliat
 |---|---|
 | `.background_task_queue.json` | Storage-root queue with kind, folderName, config ID/snapshot, enqueue time |
 | STT snapshot | Model/language/post-processing settings; no API key in JSON; read Keychain at execution |
-| LLM reference | ID lookup with documented active/first-config fallback, not a complete immutable parameter snapshot |
+| LLM approval | `LLMTaskApproval` records the configuration ID and endpoint digest. Missing or changed destinations preserve the job. Execution uses an immutable request snapshot. |
 | Writes | Atomic replace and flock read-modify-write. Lock failure abandons changes; corruption is quarantined with backup recovery and visible reporting |
 | `inProgressID` | Clear crash-left execution marks; retained entries remain eligible; enqueue deduplicates by target/kind |
 | PID/stop files | `.background_worker.pid`, `.background_worker_stop` coordinate liveness and handoff |
@@ -119,6 +119,8 @@ Consent-gated lifecycle tasks serialize migration, state reset, disk reconciliat
 The worker recovers segments before opening the database and then creates its own ModelContext; no `@Model` crosses processes. MainActor tasks and the run loop drive processing without blocking callbacks.
 
 `drainQueue` removes completed or confirmed-missing targets only. Read/network/model/credential failures retain entries, increment `attempt`, set `nextRetryAt` with exponential backoff, and preserve a stable reason code. The maximum attempts move entries into `failedEntries` for explicit retry. Failure to persist execution marks, dequeue, or backoff stops consumption to avoid duplicate execution. Note processing saves content/tasks but never invokes UI-dependent Reminders consent/write flows. The main app may reuse queue draining for recovery.
+
+`LLMTaskApproval.resolve(in:)` is shared by foreground retries and the worker. A deleted configuration or changed endpoint produces a stable failure code without redirecting the task. Legacy queue entries without an approval can recover only an explicitly selected built-in model. Other summaries remain pending and ask the user to start them again. Summary and automatic title generation share the snapshot created when the request begins.
 
 ### 3.4 In-app TaskCenter
 

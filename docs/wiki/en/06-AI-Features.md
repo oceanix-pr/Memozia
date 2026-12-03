@@ -34,7 +34,7 @@ LLMConfigSnapshot carries chatCompletionsURL, apiKey, modelName, isLocal, suppor
 
 ### 1.5 Safety boundaries
 
-validateSecureURL normally requires HTTPS. Existing HTTP exceptions cover recognized loopback hosts or an explicit isLocalModel selection, supporting user-configured LAN local-model servers. Every chat request passes the actual configuration flag through validateSecureURL(for:). Never label a cloud configuration local to bypass validation; reject non-HTTP(S) schemes. Legacy Whisper API has only HTTPS/loopback exceptions. Explicitly selected remote-local HTTP carries plaintext risk; do not silently broaden it.
+`EndpointPolicy` validates the actual request URL. HTTP is allowed for loopback hosts. Private IPv4 endpoints require separate plaintext authorization in the model configuration. Public endpoints use HTTPS. `RedirectGuard` rejects redirects.
 
 Wrap input as data with delimiters and system-prompt instructions rather than trusting embedded instructions. Escape multipart filenames by removing quotes/newlines to prevent header injection.
 
@@ -56,7 +56,7 @@ Distinguish empty items, empty content, reasoning-only output, exhausted budget,
 
 Source: [RemindersService.swift](../../../Memozia/Services/RemindersService.swift), EventKit integration.
 
-Map TodoItem title/notes/url to EKReminder; map dueDate/alarmOffsetMinutes to date components/alarms and priority to system priority. Support default or selected lists. Persist reminderIdentifier and written/failed status in TodoDocument. Load it before deleting the entry folder to clean associated reminders. Always confirm LLM-generated changes to system resources.
+Map task title, notes, URL, deadlines, alarms, and priority to `EKReminder`. Support default or selected lists. Persist `reminderIdentifier` for deduplication, editing, and explicit task deletion. Always confirm generated changes before writing to Reminders. Deleting a source recording or note preserves its exported reminders, including reminders committed while deletion overlaps an export.
 
 ## 4. URL diagnostics
 
@@ -74,7 +74,7 @@ Source: [PIIScrubService.swift](../../../Memozia/Services/PIIScrubService.swift)
 
 ### 5.1 Activation
 
-Apply to cloud summaries/tasks only when enablePIIScrub is enabled and isLocal is false. The preference defaults on. Local configurations bypass this text substitution.
+The effective `enablePIIScrub` preference and `LLMConfigSnapshot.shouldScrubText` determine text protection. Non-loopback endpoints, including LAN endpoints, require text substitution by default. Loopback protection uses the separate `scrubLoopbackText` setting. Standard mode enforces remote-text protection. Pro uses the saved preference.
 
 ### 5.2 Detection
 
@@ -86,7 +86,7 @@ scrub returns protected text plus a mapping. Restore the full final summary afte
 
 ### 5.4 Call sites
 
-RecordingViewModel protects individual/queued summaries and recording tasks; QuickNoteViewModel protects note text task requests. Direct images are not text-redacted. Do not imply a screenshot/frame has been de-identified by this service.
+`RecordingViewModel` protects recording summaries and task requests. `QuickNoteViewModel` protects note text and locally extracted OCR. Image summaries, image tasks, and nonvisual video analysis use `PIITextInput` after local OCR. `PIIRestoringStream` buffers placeholders across SSE fragments and restores the body, reasoning, final result, and visual-analysis checkpoints to local text. Directly sent images and video frames have no text-redaction guarantee.
 
 ### 5.5 Dictionary cooperation
 

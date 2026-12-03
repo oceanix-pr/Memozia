@@ -6,7 +6,7 @@
 
 | 项目 | 现状与后续方向 | 定位 |
 |---|---|---|
-| 启动握手与数据库独占 | 已改为 `DatabaseOwnershipLock`（flock）：主应用以「能否取得独占锁」为唯一接管判据，拿不到就不打开可写容器（退化内存 + 提示用户不落盘）；worker 先取锁再开容器。PID 标记包含启动时间与可执行路径，拒绝复用 PID。握手仍在 App 初始化期同步等待（宽限 3s + SIGTERM 后 2s），异步化与进度展示未做 | `BackgroundWorker.handshakeAndWaitForWorkerExit`、`DatabaseOwnershipLock`、`MemoziaApp` |
+| 启动握手与数据库独占 | 已改为 `DatabaseOwnershipLock`（flock）：主应用以「能否取得独占锁」为唯一接管判据，拿不到就展示原因、重试及经确认的临时只读入口；worker 先取锁再开容器。PID 标记包含启动时间与可执行路径，拒绝复用 PID。`StartupCoordinator` 在后台执行阻塞握手与加锁，`StartupRootView` 展示进度。临时会话只读取磁盘到内存索引，迁移标记、元数据、镜像和分片修复由持久化会话处理 | `StartupCoordinator`、`BackgroundWorker.requestWorkerStop`、`DatabaseOwnershipLock`、`FileSyncService.syncFromDisk` |
 | 队列文件互斥 | 已有界等待并明确失败（不再无锁执行、不再忽略 flock 返回值）；损坏区分「文件不存在」与「读不出」，隔离为 `.corrupt-*` + 从 `.bak` 恢复 + 经 `PersistenceReporting` 上报。回归见 `MemoziaTests/BackgroundTaskQueueTests.swift` | `BackgroundTaskQueue.mutate` / `acquireLock` / `recoverFromCorruption` |
 | worker 调度 | 队列主循环保留 semaphore 轮询并驱动 RunLoop；接管请求在任务边界检查。改动需验证取消、续跑和主线程回调 | `BackgroundWorker.run` / `drainQueue` |
 | MainActor 桥接 | `MainActor.assumeOnMainThread` 的 unsafeBitCast / precondition 是规避 executor 问题的既有取舍；替换前在受影响 macOS 上复现验证 | `Services/MainActor+AssumeOnMainThread.swift` |

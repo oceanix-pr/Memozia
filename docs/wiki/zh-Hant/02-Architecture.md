@@ -167,10 +167,12 @@ macOS 程序入口依次處理 `calibrationHook`、`backgroundWorkerHook`、`run
 |---|---|
 | `.background_task_queue.json` | 可配置儲存根目錄下的持久佇列；條目含 kind、folderName、配置 ID/快照及入隊時間 |
 | STT 快照 | 儲存模型、語言和後處理配置；API Key 不落 JSON，執行時從 Keychain 讀取 |
-| LLM 配置 | 按配置 ID 查詢；失配時的 active/首個配置回退見 `execute`，不是快照鎖定所有 LLM 引數 |
+| LLM 配置 | `LLMTaskApproval` 記錄配置 ID 和端點摘要。配置缺失或端點改變時保留任務，不切換服務。請求執行期間使用不可變快照。 |
 | 佇列寫入 | 臨時檔案替換；讀改寫使用 flock，消費交接另由握手協調。鎖檔案打不開或超時則明確失敗、不執行修改；損壞佇列隔離後嘗試備份恢復，不把讀失敗當空佇列覆蓋 |
 | `inProgressID` | 崩潰後清除執行標記，未出隊條目視為待續跑；入隊按型別和目標冪等去重 |
 | PID / stop 檔案 | `.background_worker.pid` 與 `.background_worker_stop` 協調存活、停止與接管 |
+
+前臺轉寫和總結登記本次執行的佇列 UUID，成功或使用者取消時按 UUID 出隊，失敗時保留並退避。後臺續跑由 `BackgroundWorker.drainQueue` 認領並結算已有條目；主應用中同時發起的消費請求共用一次消費迴圈，也會跳過前臺正在執行的 UUID。
 
 worker 先恢復分片（不開資料庫），再建立自己的 ModelContext 消費佇列；不跨程序傳 `@Model` 物件。
 佇列處理由 MainActor Task 與 RunLoop 驅動，不可阻塞主執行緒使業務回撥死鎖；當前輪詢細節見 `run`。
@@ -178,7 +180,11 @@ worker 先恢復分片（不開資料庫），再建立自己的 ModelContext �
 快捷筆記在 worker 中生成內容並儲存待辦，不觸發需要介面的提醒事項授權/寫入流程。
 主應用可複用 `drainQueue` 兜底續跑；異常接管、退出、恢復與雙例項迴歸見 [技術債](../../TECH_DEBT.md)。
 
+後臺總結使用 `LLMTaskApproval` 儲存配置 ID 與已批准端點摘要。前臺重試及 worker 共用 `resolve(in:)`，配置被刪除或端點改變時保留任務並報告穩定失敗碼。請求開始時生成不可變配置快照，後續總結與自動標題沿用該快照。舊佇列缺少端點授權時，明確指定的內建模型可恢復，其他總結保留並提示使用者重新發起。
+
 ### 3.4 應用內處理佇列（TaskCenter）
+
+`EntryProcessingSteps` 儲存條目 ID 和模型配置標識，執行或重試時讀取當前資料。失敗歷史只弱引用原視窗的上下文和 ViewModel。取消只傳給已取得資源槽、仍持有對應任務控制代碼的步驟。
 
 [TaskCenter.swift](../../../Memozia/Services/TaskCenter.swift) 是程序級單例（`@MainActor @Observable`），把應用內所有「可排隊的處理任務」統一到一處排程與展示，與上文的 `BackgroundTaskQueue`（跨程序、守護程序消費）是**兩套不同機制**：前者只活在主應用程序內，後者是磁碟持久佇列。
 

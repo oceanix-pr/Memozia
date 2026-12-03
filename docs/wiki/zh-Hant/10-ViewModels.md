@@ -58,19 +58,21 @@ extractTodos：summary → [PII scrub] → TodoExtractionService.extract
   → 使用者確認 → RemindersService 寫入提醒事項
 ```
 
+錄音和筆記共用 `EntryTodoEditor`。切換條目會立即清空上一條的顯示資料。編輯時按目標條目重讀檔案，寫入成功後更新介面；生成期間遇到人工修改則保留人工版本。提醒事項匯出按原條目和待辦 ID 合併回執。
+
 ### 1.5 會議錄音域
 
 | 成員 | 職責 |
 |------|------|
 | `meetingRecorder` | 直接暴露服務例項供 View 觀察 |
-| `isMeetingRecording` / `recordingElapsed` / `isRecordingMuted` / `recordingMuteSource` | UI 繫結計算屬性（轉發服務狀態） |
-| `startMeetingRecording(config:context:)` | Task 包裹啟動，錯誤彈窗 |
+| `isMeetingRecording` / `isMeetingRecordingStarting` / `recordingElapsed` / `isRecordingMuted` / `recordingMuteSource` | UI 繫結計算屬性（轉發服務狀態）；啟動中顯示等待狀態並禁用重複入口 |
+| `startMeetingRecording(config:context:)` | 排隊前及 Task 執行時複查啟動/錄音狀態，重複請求直接忽略；真實啟動失敗彈窗 |
 | `stopMeetingRecording(context:source:)` | `isMergingAudio` + `mergePhase` 標誌（轉發 `MeetingRecorderService`，介面按「檢查分片 → 回聲消除 → 混音匯出 → 儲存」顯示進度；僅回聲消除階段經 `cancelEchoReduction()` 提供取消）→ stopRecording → lastError 提示（合併降級/系統音訊停止）→ `AudioConverter.getDuration` → 建立 `AudioRecording` + `saveContextWithRetry`（短退避重試，應對長錄音合併後瞬時 fd 耗盡）→ `saveMetaToFolder` → 選中展示 |
 
 ### 1.6 資料管理域
 
 - **匯入**：拖拽（RootView handleDrop，`AudioImportValidator` 校驗副檔名+真實音訊型別）、檔案選擇
-- **刪除**：先載入 TodoDocument 清理提醒事項殘留 → 先刪磁碟資料夾 → 後刪 DB 記錄（檔案刪除失敗保留記錄防"復活"）；單刪/批刪均彈確認
+- **刪除**：先載入 TodoDocument 校驗待辦側資料 → 先刪磁碟資料夾 → 後刪 DB 記錄（檔案刪除失敗保留記錄防"復活"）；單刪/批刪均彈確認，保留已匯出的系統提醒事項。`EntryTodoEditor` 在匯出等待期間遇到來原始檔夾被刪除時保留已提交的提醒，不重建條目資料夾。
 - **合併錄音**：`orderedMergeCandidates` 校驗至少兩筆純錄音並按建立時間排序（同時間用 ID 穩定排序）；`mergeRecordings` 在使用者確認後把完整快照交給 `RecordingMergeService`。實際音軌時長決定拼接點與轉寫偏移，總結按順序拼接、待辦保留提醒事項標識。暫存完整目標目錄，經映象成功與音訊校驗後原子交換；索引儲存失敗回滾，成功後才刪較早條目。刪除失敗保留剩餘條目並提示，目標內的合併來源 ID 防止重複拼接。舊式根目錄錄音可參與合併；最新條目若無獨立目錄，用 `createUniqueFolder` 原子分配並遷入月份目錄。
 - **編輯**：segment 文字編輯、說話人改名（聲紋註冊入口）、`invalidateTranscriptCache` 失效快取
 - **匯出**：轉寫/總結匯出 txt/md（ExportDocuments）、錄音檔案分享（NSSharingServicePicker 錨定主視窗彈出）
@@ -109,8 +111,8 @@ extractTodos：summary → [PII scrub] → TodoExtractionService.extract
 
 ### 3.2 持久化機制
 
-- **讀取**：啟動時逐項從 UserDefaults 載入；Whisper API Key 從 **Keychain**（KeychainAccess）讀取
-- **儲存**：修改即寫回 UserDefaults；API Key 寫 Keychain（不落 UserDefaults）
+- **讀取**：啟動時逐項從 UserDefaults 載入；Whisper API Key 經 `WhisperAPIKeyStore` 從 Keychain 讀取，區分已設定、未設定與讀取失敗，並向使用者提示讀取失敗。
+- **儲存**：普通引數寫回 UserDefaults。只有使用者編輯過的非空 Whisper API Key 才寫入 Keychain；設定頁的「清除 API Key」執行顯式刪除，空輸入保留已存金鑰。`WhisperAPIKeyStore` 可注入測試替身。
 - **配置轉換**：`makeSTTConfig(experience:)` / `makeRecordingConfig(experience:)` 先生成已儲存配置，再經 `EffectiveSettingsResolver` 得到當前模式的有效配置；解析過程不回寫 Pro 設定。`getActiveLLMConfig` 在儲存 ID 失效時穩定回退到現存第一個配置；`setActiveLLMConfig` 是**唯一**的活動模型入口——設定頁與錄音/筆記詳情頁的模型選擇器都調它（寫 ID 後 `saveSettings`），因此「活動模型」只有一份事實源，重開條目或重啟應用後選擇保持一致。
 
 ## 4. View ↔ ViewModel 繫結關係

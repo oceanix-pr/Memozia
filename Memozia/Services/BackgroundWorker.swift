@@ -321,14 +321,23 @@ enum BackgroundWorker {
     /// 串行消费后台任务队列直到清空或收到停止信号。
     /// worker 进程与主应用（RootView 启动兜底）共用此逻辑，各自传入自己的 ModelContext
     @MainActor
-    static func drainQueue(context: ModelContext) async {
-        guard !isDraining else { return }
+    static func drainQueue(context: ModelContext, indexIsReconciled: Bool = false) async {
+        guard !isDraining, BackgroundTaskQueue.capability.allowsContentMutation else { return }
         isDraining = true
         defer { isDraining = false }
+        if !indexIsReconciled {
+            let result = await FileSyncService.syncFromDisk(
+                context: context, excludeFolderNames: MeetingRecorderService.shared.activeRecordingFolderNames
+            )
+            guard result.canResumeTasks, !Task.isCancelled else {
+                logger.error("磁盘对账未完成，保留后台队列等待恢复")
+                return
+            }
+        }
         let recordingVM = RecordingViewModel()
         let quickNoteVM = QuickNoteViewModel()
 
-        while !stopFlagExists() {
+        while !stopFlagExists(), !Task.isCancelled {
             let entry: BackgroundTaskEntry
             switch BackgroundTaskQueue.peekFirstReadyResult(excluding: ForegroundTaskRecord.activeIDs) {
             case .success(.some(let next)):
@@ -379,6 +388,13 @@ enum BackgroundWorker {
         case retryable(code: BackgroundTaskFailureCode)
         /// 配置阻塞（Keychain 不可用 / 未配置密钥等）：保留条目，等用户修复后重试
         case blocked(code: BackgroundTaskFailureCode)
+
+        init(stepOutcome: StepOutcome) {
+            switch stepOutcome {
+            case .succeeded, .cancelled: self = .done
+            case .failed: self = .retryable(code: .processingFailed)
+            }
+        }
     }
 
     /// 执行单个队列条目（复用 ViewModel 现有实现，保证行为与前台完全一致）
@@ -412,11 +428,11 @@ enum BackgroundWorker {
             }
             guard let recording else {
                 logger.warning("未找到录音记录，跳过: \(entry.folderName)")
-                return .targetMissing
+                return missingTargetOutcome(folderName: entry.folderName)
             }
             let outcome = await recordingVM.startTranscription(recording: recording, sttConfig: stt,
                                                                 context: context, origin: .worker).value
-            return outcome == .failed ? .retryable(code: .processingFailed) : .done
+            return TaskOutcome(stepOutcome: outcome)
 
         case .summary:
             let recording: AudioRecording?
@@ -428,18 +444,16 @@ enum BackgroundWorker {
             }
             guard let recording else {
                 logger.warning("未找到录音记录，跳过: \(entry.folderName)")
-                return .targetMissing
+                return missingTargetOutcome(folderName: entry.folderName)
             }
-            let llmConfig: LLMConfig?
+            let llmConfig: LLMConfig
             do {
-                llmConfig = try fetchLLMConfig(id: entry.llmConfigID, context: context)
+                llmConfig = try fetchLLMConfig(for: entry, context: context)
+            } catch let code as BackgroundTaskFailureCode {
+                return .blocked(code: code)
             } catch {
                 logger.fault("后台任务查询 LLM 配置失败（可重试）: \(error.localizedDescription)")
                 return .retryable(code: .databaseReadFailed)
-            }
-            guard let llmConfig else {
-                logger.error("未找到 LLM 配置，保留待重试: \(entry.folderName)")
-                return .blocked(code: .missingLLMConfig)
             }
             let task = recordingVM.generateSummary(
                 recording: recording,
@@ -451,11 +465,7 @@ enum BackgroundWorker {
             )
             // 结论由 ViewModel 给出：只有「本次确实产出并持久化」才算完成，
             // 失败按可重试保留（旧实现无条件视为 completed，网络/模型失败被静默出队）
-            switch await task.value {
-            case .succeeded: return .done
-            case .cancelled: return .done
-            case .failed:    return .retryable(code: .processingFailed)
-            }
+            return TaskOutcome(stepOutcome: await task.value)
 
         case .quicknoteSummary:
             let note: QuickNote?
@@ -467,18 +477,16 @@ enum BackgroundWorker {
             }
             guard let note else {
                 logger.warning("未找到快捷笔记记录，跳过: \(entry.folderName)")
-                return .targetMissing
+                return missingTargetOutcome(folderName: entry.folderName)
             }
-            let llmConfig: LLMConfig?
+            let llmConfig: LLMConfig
             do {
-                llmConfig = try fetchLLMConfig(id: entry.llmConfigID, context: context)
+                llmConfig = try fetchLLMConfig(for: entry, context: context)
+            } catch let code as BackgroundTaskFailureCode {
+                return .blocked(code: code)
             } catch {
                 logger.fault("后台任务查询 LLM 配置失败（可重试）: \(error.localizedDescription)")
                 return .retryable(code: .databaseReadFailed)
-            }
-            guard let llmConfig else {
-                logger.error("未找到 LLM 配置，保留待重试: \(entry.folderName)")
-                return .blocked(code: .missingLLMConfig)
             }
             let task = quickNoteVM.generateSummary(
                 for: note,
@@ -487,11 +495,19 @@ enum BackgroundWorker {
                 outputLanguage: entry.outputLanguage,
                 experience: entry.experience, origin: .worker
             )
-            switch await task.value {
-            case .succeeded: return .done
-            case .cancelled: return .done
-            case .failed:    return .retryable(code: .processingFailed)
-            }
+            return TaskOutcome(stepOutcome: await task.value)
+        }
+    }
+
+    /// 文件仍存在或无法判读时保留任务，避免把不完整索引当作用户删除。
+    private static func missingTargetOutcome(folderName: String) -> TaskOutcome {
+        do {
+            _ = try AudioRecording.resolveFolderURL(forFolderName: folderName).resourceValues(forKeys: [.isDirectoryKey])
+            return .retryable(code: .databaseReadFailed)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return .targetMissing
+        } catch {
+            return .retryable(code: .databaseReadFailed)
         }
     }
 
@@ -514,23 +530,15 @@ enum BackgroundWorker {
         return try context.fetch(descriptor).first
     }
 
-    /// LLM 配置解析：条目记录的 ID → active_llm_config_id → 第一个配置
-    /// （与 SettingsViewModel.getActiveLLMConfig 的回退语义一致）。
-    /// 抛错表示数据库读取失败（可重试）；返回 nil 表示确实没有可用配置（可出队）。
+    /// 使用任务发起时批准的配置与目的地。旧队列仅可安全恢复明确指定的进程内模型。
     @MainActor
-    private static func fetchLLMConfig(id: UUID?, context: ModelContext) throws -> LLMConfig? {
-        if id == BuiltInQwenModel.id { return .builtInQwen }
-        if let id {
-            let descriptor = FetchDescriptor<LLMConfig>(predicate: #Predicate { $0.id == id })
-            if let config = try context.fetch(descriptor).first { return config }
+    static func fetchLLMConfig(for entry: BackgroundTaskEntry, context: ModelContext) throws -> LLMConfig {
+        if let approval = entry.llmApproval {
+            guard approval.configID == entry.llmConfigID else { throw BackgroundTaskFailureCode.llmConfigChanged }
+            return try approval.resolve(in: context)
         }
-        if let idStr = UserDefaults.standard.string(forKey: "active_llm_config_id"),
-           let uuid = UUID(uuidString: idStr) {
-            if uuid == BuiltInQwenModel.id { return .builtInQwen }
-            let descriptor = FetchDescriptor<LLMConfig>(predicate: #Predicate { $0.id == uuid })
-            if let config = try context.fetch(descriptor).first { return config }
-        }
-        return try context.fetch(FetchDescriptor<LLMConfig>()).first ?? .builtInQwen
+        if entry.llmConfigID == BuiltInQwenModel.id { return .builtInQwen }
+        throw BackgroundTaskFailureCode.llmConfigChanged
     }
 
     /// worker 专用 ModelContainer（与主应用 `StartupModelContainerFactory.makePersistent` 同款 schema/配置）
@@ -550,6 +558,7 @@ enum BackgroundWorker {
 
     /// 退出路径调用：仍有未完成任务或未合并分片且无 worker 存活时，拉起守护进程续跑
     static func spawnIfNeeded() {
+        guard BackgroundTaskQueue.capability.allowsContentMutation, DatabaseOwnershipLock.isHeld else { return }
         guard !isWorkerRunning() else { return }
         guard BackgroundTaskQueue.hasEntries() || hasUnmergedSegments() else { return }
         guard let exeURL = Bundle.main.executableURL else {

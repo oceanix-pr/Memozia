@@ -19,9 +19,7 @@ struct QuickNoteDetailView: View {
     @Environment(\.modelContext) private var modelContext
     @AppStorage(MenuBarController.appLanguageDefaultsKey) private var interfaceLanguage = ""
     @State private var systemLanguages = NoteSpeechAvailability.systemPreferredLanguages
-    @State private var isEditingTitle = false
-    @State private var titleDraft = ""
-    @FocusState private var titleFieldFocused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// 临时模式（不落盘）：禁用全部编辑入口，只保留浏览、复制与导出
     private var isReadOnly: Bool { viewModel.persistence.capability.isTransient }
@@ -59,24 +57,6 @@ struct QuickNoteDetailView: View {
             headerBar
             EntryLanguagePicker(fileURL: quickNote.languageOptionsURL, readOnly: isReadOnly)
                 .id(quickNote.id)
-
-            if !quickNote.isImageNote && supportsNoteSpeech {
-                HStack {
-                    Spacer()
-                    Button {
-                        guard supportsNoteSpeech else { return }
-                        speechInput = SpeechNoteInput(title: quickNote.title,
-                            body: quickNote.decryptedTextContent, summary: quickNote.decryptedSummaryText)
-                    } label: {
-                        Label("转为语音", systemImage: "speaker.wave.2")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(isEditingText || isEditingSummary ||
-                        ((quickNote.textContent ?? "").isEmpty && (quickNote.summaryText ?? "").isEmpty))
-                }
-                .padding(.horizontal)
-                .padding(.bottom, 8)
-            }
 
             Divider()
 
@@ -186,114 +166,114 @@ struct QuickNoteDetailView: View {
 
     // MARK: - 标题栏
 
-    @ViewBuilder
     private var headerBar: some View {
-        HStack(spacing: 8) {
-            // 图片笔记橙色、文字笔记紫色，与列表行标识一致
-            Image(systemName: quickNote.isImageNote ? "photo.fill" : "text.bubble.fill")
-                .foregroundStyle(quickNote.isImageNote ? Color.orange : .purple)
-                .font(.title3)
-
-            if isEditingTitle {
-                TextField("标题", text: $titleDraft, onCommit: commitTitle)
-                    .textFieldStyle(.plain)
-                    .font(.title3)
-                    .fontWeight(.semibold)
-                    .focused($titleFieldFocused)
-                    .onAppear { titleFieldFocused = true }
-            } else {
-                Text(quickNote.title)
-                    .font(.title3)
-                    .fontWeight(.semibold)
-                    .onTapGesture(count: 2) {
-                        guard !isReadOnly else { return }
-                        titleDraft = quickNote.title
-                        isEditingTitle = true
-                    }
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                EntryDetailTitle(item: .quickNote(quickNote), isReadOnly: isReadOnly) { title in
+                    viewModel.updateTitle(quickNote, newTitle: title, context: modelContext)
+                }
+                .id(quickNote.id)
+                Spacer(minLength: 0)
+                sourceActions
             }
 
-            Spacer()
-
-            // LLM 配置选择
-            if isProMode {
-                Picker("模型", selection: $selectedLLMConfig) {
-                    Text("内置 Qwen3.5-2B").tag(LLMConfig.builtInQwen as LLMConfig?)
-                    Divider()
-                    ForEach(llmConfigs, id: \.id) { config in
-                        Text(config.name).tag(config as LLMConfig?)
+            // 优先保留操作名称。模型和处理操作放不下时分行，最窄时才只显示符号。
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    modelPicker
+                    Spacer(minLength: 0)
+                    processingActions.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    modelPicker
+                    ViewThatFits(in: .horizontal) {
+                        processingActions.fixedSize()
+                        processingActions.labelStyle(.iconOnly)
                     }
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .labelsHidden()
-                .frame(maxWidth: 180)
             }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 6)
+    }
 
-            // 重新标注按钮（仅图片笔记显示）
-            #if os(macOS)
-            if isProMode && quickNote.hasImage {
-                if let onCleanupImage {
-                    Button(role: .destructive, action: onCleanupImage) {
-                        Label("清理图片", systemImage: "trash.slash")
-                    }
-                    .buttonStyle(.borderless)
-                    .disabled(isReadOnly || MediaCleanupService.shared.isRunning || !ScreenshotManager.shared.isIdle)
-                }
-                Button {
-                    startReannotate()
-                } label: {
-                    Label("重新标注", systemImage: "pencil.and.scribble")
-                }
-                .buttonStyle(.bordered)
-                .disabled(ScreenshotManager.shared.isIdle == false || isReadOnly)
-                .help("重新编辑标注")
-            }
-            #endif
-
-            // 生成总结按钮
+    @ViewBuilder
+    private var sourceActions: some View {
+        if !quickNote.isImageNote && supportsNoteSpeech {
             Button {
+                guard supportsNoteSpeech else { return }
+                speechInput = SpeechNoteInput(title: quickNote.title,
+                    body: quickNote.decryptedTextContent, summary: quickNote.decryptedSummaryText)
+            } label: {
+                Label("转为语音", systemImage: "speaker.wave.2")
+            }
+            .buttonStyle(.bordered)
+            .disabled(isEditingText || isEditingSummary ||
+                ((quickNote.textContent ?? "").isEmpty && (quickNote.summaryText ?? "").isEmpty))
+        }
+        #if os(macOS)
+        if isProMode && quickNote.hasImage {
+            if let onCleanupImage {
+                Button(role: .destructive, action: onCleanupImage) {
+                    EntryActionIcon("清理图片", systemImage: "trash.slash")
+                }
+                .buttonStyle(.borderless)
+                .help("清理图片")
+                .disabled(isReadOnly || MediaCleanupService.shared.isRunning || !ScreenshotManager.shared.isIdle)
+            }
+            Button(action: startReannotate) {
+                EntryActionIcon("重新标注", systemImage: "pencil.and.scribble")
+            }
+            .buttonStyle(.borderless)
+            .disabled(!ScreenshotManager.shared.isIdle || isReadOnly)
+            .help("重新编辑标注")
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var modelPicker: some View {
+        if isProMode {
+            Picker("模型", selection: $selectedLLMConfig) {
+                Text("内置 Qwen3.5-2B").tag(LLMConfig.builtInQwen as LLMConfig?)
+                Divider()
+                ForEach(llmConfigs) { config in
+                    Text(config.name).tag(config as LLMConfig?)
+                }
+            }
+            .frame(maxWidth: 260)
+        }
+    }
+
+    private var processingActions: some View {
+        HStack(spacing: 8) {
+            Button("生成总结", systemImage: "sparkles") {
                 if let config = selectedLLMConfig {
                     viewModel.generateSummary(for: quickNote, llmConfig: config, context: modelContext)
                 }
-            } label: {
-                Label("生成总结", systemImage: "sparkles")
             }
             .buttonStyle(.bordered)
-            .disabled(
-                selectedLLMConfig == nil ||
-                viewModel.isGeneratingSummary ||
-                isReadOnly
-            )
+            .help("生成总结")
+            .disabled(selectedLLMConfig == nil || viewModel.isGeneratingSummary || isReadOnly)
 
-            // 拆解待办按钮
-            Button {
+            Button("拆解待办", systemImage: "checklist") {
                 if let config = selectedLLMConfig {
                     viewModel.extractTodos(from: quickNote, llmConfig: config, context: modelContext)
                 }
-            } label: {
-                Label("拆解待办", systemImage: "checklist")
             }
-            .buttonStyle(.borderedProminent)
-            .tint(.accentColor)
-            .disabled(
-                selectedLLMConfig == nil ||
-                viewModel.isExtractingTodos ||
-                isReadOnly
-            )
+            .buttonStyle(.bordered)
+            .help("拆解待办")
+            .disabled(selectedLLMConfig == nil || viewModel.isExtractingTodos || isReadOnly)
 
-            // 一键处理：概要总结 → 拆解待办（投递到处理队列串行执行）
             if let onOneClick {
-                Button {
-                    onOneClick()
-                } label: {
-                    Label("一键处理", systemImage: "wand.and.stars")
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.accentColor)
-                .help("一键处理：概要总结 → 拆解待办")
-                .disabled(isReadOnly)
+                Button("一键处理", systemImage: "wand.and.stars", action: onOneClick)
+                    .buttonStyle(.borderedProminent)
+                    .help("一键处理：概要总结 → 拆解待办")
+                    .disabled(isReadOnly)
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 12)
     }
 
     // MARK: - 文字内容
@@ -303,9 +283,7 @@ struct QuickNoteDetailView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Label("文字内容", systemImage: "text.alignleft")
-                    .font(.subheadline)
-                    .fontWeight(.medium)
-                    .foregroundStyle(.secondary)
+                    .font(.headline)
 
                 Spacer()
 
@@ -381,9 +359,9 @@ struct QuickNoteDetailView: View {
 
                 // 缩放控制
                 Button {
-                    withAnimation { imageScale = max(imageScale - 0.25, 0.5) }
+                    withAnimation(reduceMotion ? nil : .default) { imageScale = max(imageScale - 0.25, 0.5) }
                 } label: {
-                    Image(systemName: "minus.magnifyingglass")
+                    EntryActionIcon("缩小", systemImage: "minus.magnifyingglass")
                 }
                 .buttonStyle(.borderless)
                 .help("缩小")
@@ -396,21 +374,21 @@ struct QuickNoteDetailView: View {
                     .frame(width: 40)
 
                 Button {
-                    withAnimation { imageScale = min(imageScale + 0.25, 4.0) }
+                    withAnimation(reduceMotion ? nil : .default) { imageScale = min(imageScale + 0.25, 4.0) }
                 } label: {
-                    Image(systemName: "plus.magnifyingglass")
+                    EntryActionIcon("放大", systemImage: "plus.magnifyingglass")
                 }
                 .buttonStyle(.borderless)
                 .help("放大")
                 .accessibilityLabel(Text("放大"))
 
                 Button {
-                    withAnimation {
+                    withAnimation(reduceMotion ? nil : .default) {
                         imageScale = 1.0
                         imageOffset = .zero
                     }
                 } label: {
-                    Image(systemName: "1.magnifyingglass")
+                    EntryActionIcon("重置缩放", systemImage: "1.magnifyingglass")
                 }
                 .buttonStyle(.borderless)
                 .help("重置缩放")
@@ -419,7 +397,7 @@ struct QuickNoteDetailView: View {
                 Button {
                     showImageFullscreen = true
                 } label: {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    EntryActionIcon("全屏查看", systemImage: "arrow.up.left.and.arrow.down.right")
                 }
                 .buttonStyle(.borderless)
                 .help("全屏查看")
@@ -438,7 +416,7 @@ struct QuickNoteDetailView: View {
                             }
                     )
                     .onTapGesture(count: 2) {
-                        withAnimation {
+                        withAnimation(reduceMotion ? nil : .default) {
                             if imageScale > 1.0 {
                                 imageScale = 1.0
                                 imageOffset = .zero
@@ -472,8 +450,7 @@ struct QuickNoteDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.tint)
                 Text("总结")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+                    .font(.headline)
 
                 if viewModel.isGeneratingSummary {
                     ProgressView().controlSize(.small)
@@ -482,8 +459,8 @@ struct QuickNoteDetailView: View {
                         .foregroundStyle(.secondary)
                 } else if let date = quickNote.summaryGeneratedAt {
                     Text(date, format: .dateTime.month().day().hour().minute())
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                        .font(.subheadline)
+                        .foregroundStyle(EntryColor.metadata)
                 }
 
                 Spacer()
@@ -494,7 +471,7 @@ struct QuickNoteDetailView: View {
                     Button {
                         copyToClipboard(viewModel.summaryText)
                     } label: {
-                        Image(systemName: "doc.on.doc")
+                        EntryActionIcon("复制总结", systemImage: "doc.on.doc")
                     }
                     .buttonStyle(.borderless)
                     .help("复制总结")
@@ -504,7 +481,7 @@ struct QuickNoteDetailView: View {
                         summaryDraft = viewModel.summaryText
                         isEditingSummary = true
                     } label: {
-                        Image(systemName: "pencil")
+                        EntryActionIcon("编辑总结", systemImage: "pencil")
                     }
                     .buttonStyle(.borderless)
                     .help("编辑总结")
@@ -583,8 +560,8 @@ struct QuickNoteDetailView: View {
                 AIContentDisclaimer()
             } else {
                 Text("点击「生成总结」按钮，AI 将自动分析笔记内容并生成概要总结")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .font(.subheadline)
+                    .foregroundStyle(EntryColor.metadata)
             }
         }
     }
@@ -613,6 +590,7 @@ struct QuickNoteDetailView: View {
 
     @ViewBuilder
     private var todoSection: some View {
+        let document = viewModel.currentTodoDocument(for: quickNote)
         VStack(alignment: .leading, spacing: 12) {
             // 标题行
             HStack(spacing: 6) {
@@ -620,15 +598,14 @@ struct QuickNoteDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.tint)
                 Text("待办事项")
-                    .font(.subheadline)
-                    .fontWeight(.semibold)
+                    .font(.headline)
 
                 if viewModel.isExtractingTodos {
                     ProgressView().controlSize(.small)
                     Text(viewModel.todoExtractionProgressText)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else if let doc = viewModel.currentTodoDocument(for: quickNote) {
+                } else if let doc = document {
                     let exportedCount = doc.items.filter { $0.status == .exported }.count
                     if exportedCount > 0 {
                         Text("已写入提醒事项 \(exportedCount)/\(doc.items.count)")
@@ -645,7 +622,12 @@ struct QuickNoteDetailView: View {
                         editingTodoItem = nil
                         showTodoEdit = true
                     } label: {
-                        Image(systemName: "plus.circle")
+                        if document?.items.isEmpty == false {
+                            EntryActionIcon("手动新增待办", systemImage: "plus.circle")
+                        } else {
+                            Label("手动新增待办", systemImage: "plus.circle")
+                                .frame(minHeight: 28)
+                        }
                     }
                     .buttonStyle(.borderless)
                     .help("手动新增待办")
@@ -655,7 +637,7 @@ struct QuickNoteDetailView: View {
 
                 // 写入提醒事项按钮
                 if !viewModel.isExtractingTodos,
-                   let doc = viewModel.currentTodoDocument(for: quickNote),
+                   let doc = document,
                    !doc.items.isEmpty {
                     let hasPending = doc.items.contains { $0.status != .exported }
                     if hasPending {
@@ -686,7 +668,7 @@ struct QuickNoteDetailView: View {
                             // F-2: 通过确认对话框避免误删（含已写入提醒事项的记录）
                             showClearTodosConfirmation = true
                         } label: {
-                            Image(systemName: "trash")
+                            EntryActionIcon("清除待办（同时从提醒事项中删除）", systemImage: "trash")
                                 .foregroundStyle(.red)
                         }
                         .buttonStyle(.borderless)
@@ -710,7 +692,7 @@ struct QuickNoteDetailView: View {
             }
 
             // 待办列表
-            if let doc = viewModel.currentTodoDocument(for: quickNote) {
+            if let doc = document {
                 VStack(spacing: 6) {
                     ForEach(doc.items) { item in
                         TodoItemRow(
@@ -743,42 +725,16 @@ struct QuickNoteDetailView: View {
 
                 if !doc.items.isEmpty {
                     Text("生成于 \(doc.generatedAt, format: .dateTime.hour().minute()) · 模型 \(doc.model)")
-                        .font(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .font(.subheadline)
+                        .foregroundStyle(EntryColor.metadata)
                     if doc.source != "manual" {
                         AIContentDisclaimer()
                     }
                 }
-            } else if isProMode && !viewModel.isExtractingTodos {
-                // 空状态：无待办时提供手动新增入口
-                Button {
-                    editingTodoItem = nil
-                    showTodoEdit = true
-                } label: {
-                    Label("手动新增待办", systemImage: "plus.circle.dashed")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
             }
         }
     }
 
-    // MARK: - 标题编辑
-
-    private func commitTitle() {
-        guard !isReadOnly else {
-            isEditingTitle = false
-            titleFieldFocused = false
-            return
-        }
-        let trimmed = titleDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty && trimmed != quickNote.title {
-            viewModel.updateTitle(quickNote, newTitle: trimmed, context: modelContext)
-        }
-        isEditingTitle = false
-        titleFieldFocused = false
-    }
 }
 
 // MARK: - 全屏图片查看
@@ -856,6 +812,7 @@ private struct NoteImageView: View {
 }
 
 struct FullscreenImageView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let url: URL
     let onClose: () -> Void
 
@@ -878,7 +835,7 @@ struct FullscreenImageView: View {
                             }
                     )
                     .onTapGesture(count: 2) {
-                        withAnimation {
+                        withAnimation(reduceMotion ? nil : .default) {
                             if scale > 1.0 {
                                 scale = 1.0
                                 offset = .zero
@@ -895,9 +852,9 @@ struct FullscreenImageView: View {
                     Button {
                         onClose()
                     } label: {
-                        Image(systemName: "xmark.circle.fill")
+                        EntryActionIcon("关闭", systemImage: "xmark.circle.fill")
                             .font(.title)
-                            .foregroundStyle(.white.opacity(0.7))
+                            .foregroundStyle(.white)
                     }
                     .buttonStyle(.plain)
                     .padding()

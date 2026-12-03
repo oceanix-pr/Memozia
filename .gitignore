@@ -57,3 +57,6 @@ Screenshots/
 
 # Shared Xcode schemes must be versioned (global gitignore ignores *.xcscheme)
 !*.xcscheme
+
+# Preserve vendored package documentation and provenance when *.md is globally ignored.
+!/Vendor/mlx-swift-lm/**/*.md

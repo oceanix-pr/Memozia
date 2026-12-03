@@ -9,7 +9,7 @@
 | **WhisperKit**（argmaxinc/argmax-oss-swift） | from 0.9.0 | WhisperKit | 本地語音轉寫（CoreML 推理） | 模型經 `HF_ENDPOINT=https://hf-mirror.com` 映象下載 |
 | **Sparkle** | exact 2.10.0 | Sparkle | 應用更新檢查、簽名校驗與安裝 | 僅 macOS 直髮；MIT 及隨附第三方宣告，完整宣告隨 App 分發；體積須隨 Release 實測 |
 | **KeychainAccess**（kishikawakatsumi） | from 4.2.2 | KeychainAccess | API Key / AES 金鑰存取 | `.accessibility(.afterFirstUnlock)` |
-| **SherpaOnnx**（k2-fsa/sherpa-onnx） | 固定 revision（見 project.yml） | **sherpa-onnx-shared** | 說話人分離（pyannote segmentation + 3D-Speaker embedding，CPU） | 用 shared 動態產品：靜態 onnxruntime 產物是 ar archive 非標準 framework，嵌入簽名會失敗；透過固定提交避免上游變化破壞可復現性，升級後迴歸分離鏈路 |
+| **SherpaOnnx**（k2-fsa/sherpa-onnx） | v1.13.6 固定提交（見 project.yml） | **sherpa-onnx-shared** | 說話人分離（pyannote segmentation + 3D-Speaker embedding，CPU） | SwiftPM 提供 Swift 模組、標頭檔案和 ONNX Runtime。應用使用同版本官方 macOS no-TTS 動態庫 |
 
 `.packages/` 目錄是 SPM 本地快取（checkouts），非工程內容。
 
@@ -17,9 +17,11 @@
 
 ### SherpaOnnx 的特殊構建處理
 
-`Scripts/fix_onnxruntime_framework.sh`（preBuild 指令碼）：上游 onnxruntime shared xcframework 佈局非標準（實體目錄替代符號連結），構建前規範為標準 framework 佈局 + 修正 dylib 引用，否則嵌入後 CodeSign 嚴格校驗失敗。
+`Scripts/fix_onnxruntime_framework.sh` 在構建前規範 ONNX Runtime 的 framework 佈局，並安裝經 SHA-256 校驗的 Sherpa no-TTS 動態庫。該庫保留說話人分離 ABI，體積約 5.9 MiB。構建結束時檢查 App 和除錯產物中的副本。隨應用分發的許可證見 [第三方許可](../../../THIRD_PARTY_NOTICES.md)。
 
 ## 2. 系統框架依賴
+
+內建 Qwen3.5-2B 使用 MLXSwiftLM（MLXVLM、MLXLMCommon）及固定版本的 MLXSwift（MLX），用於 Apple Silicon 本機圖文推理。MLXSwiftLM 透過 本地 SPM 包 `Vendor/mlx-swift-lm` 固定上游原始碼及補丁，移除未使用的 Hugging Face 宏整合，讓 Xcode 在保持宏未授權的情況下正常檢查工作區；來源提交與升級方式見該目錄說明。兩者採用 MIT 許可，宣告隨應用分發；分詞器複用現有 swift-transformers。原生推理程式碼及 Metal 資源會增加應用體積，精確增量需隨 Release 構建測量。約 1.75 GB 的 4 位模型檔案單獨下載，不計入應用包體積。
 
 | 框架 | 使用方 |
 |------|--------|

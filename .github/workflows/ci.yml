@@ -74,6 +74,7 @@ jobs:
           test -only-testing:MemoziaTests
 
       - name: Run UI launch smoke test
+        id: ui_smoke
         run: >-
           xcodebuild
           -project Memozia.xcodeproj -scheme Memozia -configuration Debug
@@ -83,10 +84,12 @@ jobs:
           CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
           ENABLE_HARDENED_RUNTIME=NO
           test -only-testing:MemoziaUITests/MemoziaSmokeUITests/testLaunchesAndShowsMainWindow
+          > "${RUNNER_TEMP}/memozia-ci/UI-Smoke.log" 2>&1
 
       # Opt-in until reviewed baselines have been recorded on the fixed GUI runner.
       # Missing baselines FAIL this check; recording baselines in CI is forbidden.
       - name: Run strict visual regression checks
+        id: ui_visual
         if: github.event_name == 'workflow_dispatch' && inputs.visual_regression
         run: >-
           xcodebuild
@@ -97,11 +100,14 @@ jobs:
           CODE_SIGN_IDENTITY=- CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=
           ENABLE_HARDENED_RUNTIME=NO
           test -only-testing:MemoziaUITests
+          > "${RUNNER_TEMP}/memozia-ci/UI-Visual.log" 2>&1
 
-      - name: Upload UI test evidence
+      # Screenshots, desktop recordings and accessibility text stay on the runner.
+      - name: Summarize UI checks
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ui-test-results
-          path: ${{ runner.temp }}/memozia-ci/UI-*.xcresult
-          if-no-files-found: warn
+        env:
+          SMOKE_RESULT: ${{ steps.ui_smoke.outcome }}
+          VISUAL_RESULT: ${{ steps.ui_visual.outcome }}
+        run: |
+          printf 'UI smoke — %s\n\nVisual regression — %s\n' \
+            "$SMOKE_RESULT" "$VISUAL_RESULT" >> "$GITHUB_STEP_SUMMARY"

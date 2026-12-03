@@ -111,8 +111,8 @@ extractTodos：summary → [PII scrub] → TodoExtractionService.extract
 
 ### 3.2 持久化机制
 
-- **读取**：启动时逐项从 UserDefaults 加载；Whisper API Key 从 **Keychain**（KeychainAccess）读取
-- **保存**：修改即写回 UserDefaults；API Key 写 Keychain（不落 UserDefaults）
+- **读取**：启动时逐项从 UserDefaults 加载；Whisper API Key 经 `WhisperAPIKeyStore` 从 Keychain 读取，区分已设置、未设置与读取失败，并向用户提示读取失败。
+- **保存**：普通参数写回 UserDefaults。只有用户编辑过的非空 Whisper API Key 才写入 Keychain；设置页的「清除 API Key」执行显式删除，空输入保留已存密钥。`WhisperAPIKeyStore` 可注入测试替身。
 - **配置转换**：`makeSTTConfig(experience:)` / `makeRecordingConfig(experience:)` 先生成已保存配置，再经 `EffectiveSettingsResolver` 得到当前模式的有效配置；解析过程不回写 Pro 设置。`getActiveLLMConfig` 在保存 ID 失效时稳定回退到现存第一个配置；`setActiveLLMConfig` 是**唯一**的活动模型入口——设置页与录音/笔记详情页的模型选择器都调它（写 ID 后 `saveSettings`），因此「活动模型」只有一份事实源，重开条目或重启应用后选择保持一致。
 
 ## 4. View ↔ ViewModel 绑定关系

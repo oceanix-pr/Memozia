@@ -36,8 +36,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "9.9.1"
-    CURRENT_PROJECT_VERSION: "171"
+    MARKETING_VERSION: "9.9.2"
+    CURRENT_PROJECT_VERSION: "172"
     CLANG_ANALYZER_LOCALIZABILITY_NONLOCALIZED: YES
     DEAD_CODE_STRIPPING: YES
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -240,8 +240,9 @@ schemes:
 packages:
   # 原生 Apple Silicon 图文推理。模型权重经用户确认后单独下载。
   MLXSwiftLM:
-    url: https://github.com/ml-explore/mlx-swift-lm
-    exactVersion: "3.33.0"
+    # 固定上游 3.33.0 的本地补丁，移除未使用的 Hugging Face 宏集成。
+    # 来源提交及升级方式见 Vendor/mlx-swift-lm/MEMOZIA_PATCH.md。
+    path: Vendor/mlx-swift-lm
   MLXSwift:
     url: https://github.com/ml-explore/mlx-swift
     exactVersion: "0.33.0"

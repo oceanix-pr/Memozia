@@ -946,8 +946,11 @@ final class RecordingViewModel: EntryTodoEditing {
         guard !rejectWriteIfReadOnly(.startProcessing) else { return Task { .failed } }
         let recordingID = recording.id
         let folderName = recording.folderName
-        let language: String
-        do { language = try outputLanguage ?? EntryLanguageOptions.load(from: recording.languageOptionsURL).output }
+        let snapshot: LLMConfigSnapshot
+        do {
+            let language = try outputLanguage ?? EntryLanguageOptions.load(from: recording.languageOptionsURL).output
+            snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: language)
+        }
         catch {
             showErrorMessage(UserFacingError.summary(for: error))
             return Task { .failed }
@@ -963,8 +966,9 @@ final class RecordingViewModel: EntryTodoEditing {
             kind: .summary,
             folderName: folderName,
             llmConfigID: llmConfig.id,
+            llmApproval: LLMTaskApproval(config: llmConfig),
             isMeeting: asMeeting,
-            outputLanguage: language,
+            outputLanguage: snapshot.outputLanguage,
             experience: taskExperience
         )) {
             showErrorMessage($0)
@@ -984,10 +988,9 @@ final class RecordingViewModel: EntryTodoEditing {
             let outcome = await self.performSummary(
                 recording: recording,
                 recordingID: recordingID,
-                llmConfig: llmConfig,
+                snapshot: snapshot,
                 context: context,
                 asMeeting: asMeeting,
-                outputLanguage: language,
                 experience: taskExperience,
                 state: state
             )
@@ -1008,10 +1011,9 @@ final class RecordingViewModel: EntryTodoEditing {
     private func performSummary(
         recording: AudioRecording,
         recordingID: UUID,
-        llmConfig: LLMConfig,
+        snapshot: LLMConfigSnapshot,
         context: ModelContext,
         asMeeting: Bool?,
-        outputLanguage: String,
         experience: AppExperience,
         state: SummaryStreamState
     ) async -> StepOutcome {
@@ -1049,7 +1051,6 @@ final class RecordingViewModel: EntryTodoEditing {
         }
 
         do {
-            let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
 
             // PII 去标识化：端点策略与总开关共同决定，与模型类型无关。
             // 发送前替换为占位符，流式返回时按映射实时还原
@@ -1171,16 +1172,14 @@ final class RecordingViewModel: EntryTodoEditing {
                 }
                 recording.summaryGeneratedAt = Date()
                 saveSummaryToFolder(recording)
-                // 部分总结同样自动生成标题（与完整总结路径一致）；快照重建失败仅跳过标题更新
-                if let snapshot = try? LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage) {
-                    await autoAssignRecordingTitle(
-                        recording,
-                        from: state.displayText,
-                        config: snapshot,
-                        context: context,
-                        experience: experience
-                    )
-                }
+                // 部分总结沿用本次请求快照生成标题。
+                await autoAssignRecordingTitle(
+                    recording,
+                    from: state.displayText,
+                    config: snapshot,
+                    context: context,
+                    experience: experience
+                )
                 showErrorMessage(String(format: String(localized: "总结生成中断，已保存已生成的部分内容。\n错误详情：%@\n可重新点击「生成总结」获取完整内容。"), UserFacingError.summary(for: error)))
             } else {
                 showErrorMessage(String(localized: "总结生成失败：\(UserFacingError.summary(for: error))"))
@@ -1278,6 +1277,10 @@ final class RecordingViewModel: EntryTodoEditing {
         outputLanguage: String? = nil
     ) -> Task<StepOutcome, Never> {
         guard !rejectWriteIfReadOnly(.startProcessing) else { return Task { .failed } }
+        let piiEnabled = EffectiveSettingsResolver.piiScrubEnabled(
+            savedValue: UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true,
+            experience: AppExperiencePreference.resolved()
+        )
         visualNotesTask?.cancel()
         visualExtractionTask?.cancel()
         visualNotesGeneration += 1
@@ -1346,6 +1349,7 @@ final class RecordingViewModel: EntryTodoEditing {
                 let generation = try await LLMService.generateVisualNotes(
                     frames: frames,
                     config: snapshot,
+                    piiEnabled: piiEnabled,
                     completedSegments: checkpoint.completedSegments,
                     onToken: { token in
                         Task { @MainActor in

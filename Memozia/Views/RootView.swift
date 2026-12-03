@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import AppKit
 #endif
 
-/// 主框架视图 - NavigationSplitView 三栏/自适应布局
+/// 主框架视图 - NavigationSplitView 双栏布局
 struct RootView: View {
     /// 持久化能力：由 StartupRootView 依启动结果注入（临时/正常）；默认 readWrite，
     /// 便于预览与未注入路径。临时模式下界面常驻不落盘横幅，并在视图、ViewModel、
@@ -17,6 +17,12 @@ struct RootView: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var feedbackAnimation: Animation? {
+        reduceMotion ? nil : .easeInOut(duration: 0.2)
+    }
     // E1 侧边栏数据源说明：评估过把整表 @Query 改为按月/区间增量加载（先加载最近条目，
     // 展开旧月份再取下一页）。但列表的搜索（跨全库）、详情选中、空状态判据（hasVisibleListItems）
     // 与批量操作都依赖完整集合，分页会在无法运行时验证的情况下引入「旧条目/搜索结果查不到」
@@ -30,6 +36,7 @@ struct RootView: View {
     @State private var quickNoteVM = QuickNoteViewModel()
     @State private var settingsVM = SettingsViewModel()
     @State private var experienceStore = AppExperienceStore.shared
+    @State private var isRefreshing = false
     @State private var showSettings = false
     @State private var settingsSection: SettingsView.SettingsSection? = .stt
     @State private var settingsAfterHelp: SettingsView.SettingsSection?
@@ -211,14 +218,14 @@ struct RootView: View {
                 .id(notice)
             }
         }
-        .animation(.easeInOut, value: syncBannerText)
-        .animation(.easeInOut, value: viewModel.liveRecordingWarning)
-        .animation(.easeInOut, value: viewModel.importProgressText)
-        .animation(.easeInOut, value: MediaCleanupService.shared.isRunning)
-        .animation(.easeInOut, value: RecordingMergeActivity.shared.isRunning)
-        .animation(.easeInOut, value: viewModel.isMergingAudio)
-        .animation(.easeInOut, value: viewModel.isMeetingRecording)
-        .animation(.easeInOut, value: viewModel.isRecordingMuted)
+        .animation(feedbackAnimation, value: syncBannerText)
+        .animation(feedbackAnimation, value: viewModel.liveRecordingWarning)
+        .animation(feedbackAnimation, value: viewModel.importProgressText)
+        .animation(feedbackAnimation, value: MediaCleanupService.shared.isRunning)
+        .animation(feedbackAnimation, value: RecordingMergeActivity.shared.isRunning)
+        .animation(feedbackAnimation, value: viewModel.isMergingAudio)
+        .animation(feedbackAnimation, value: viewModel.isMeetingRecording)
+        .animation(feedbackAnimation, value: viewModel.isRecordingMuted)
         .onChange(of: viewModel.recordingFeedback?.id) { _, _ in handleRecordingFeedback() }
         .fileImporter(
             isPresented: $showMediaImporter,
@@ -256,7 +263,7 @@ struct RootView: View {
             isTransientMode: isTransientMode,
             onSyncResult: { handleSyncResult($0, isManualRefresh: false) }
         ))
-        .task { installPersistence() }
+        .onAppear { installPersistence() }
         // 一次性系统提示统一走 SystemNotice 通道（阻塞层，见 Views/Root/SystemNotice.swift），
         // 三条提示的标题与正文集中在枚举里，这里只负责把通知翻译成载荷
         // 解密失败：仅在检测到密钥异常时弹出，不改变现有布局
@@ -608,15 +615,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $showCreateQuickNote) {
             CreateQuickNoteSheet { text in
-                if let note = quickNoteVM.createQuickNote(from: text, context: modelContext) {
-                    selectedListItems = [.quickNote(note)]
-                }
-                showCreateQuickNote = false
-            } onCreateFromImage: {
-                if let note = quickNoteVM.createQuickNoteFromClipboard(context: modelContext) {
-                    selectedListItems = [.quickNote(note)]
-                }
-                showCreateQuickNote = false
+                finishCreatingNote(quickNoteVM.createQuickNote(from: text, context: modelContext))
+            } onCreateFromClipboard: {
+                finishCreatingNote(quickNoteVM.createQuickNoteFromClipboard(context: modelContext))
             }
             #if os(macOS)
             .frame(minWidth: 480, minHeight: 360)
@@ -641,6 +642,17 @@ struct RootView: View {
         }
     }
 
+    /// 失败时在编辑器中展示错误，保留草稿。只有落盘成功才选中新笔记并关闭面板。
+    private func finishCreatingNote(_ note: QuickNote?) -> String? {
+        guard let note else {
+            quickNoteVM.showError = false
+            return quickNoteVM.errorMessage ?? String(localized: "未知错误")
+        }
+        selectedListItems = [.quickNote(note)]
+        showCreateQuickNote = false
+        return nil
+    }
+
     /// 侧边栏视图
     @ViewBuilder
     private var sidebarView: some View {
@@ -648,8 +660,6 @@ struct RootView: View {
             recordings: recordings,
             quickNotes: quickNotes,
             selectedListItems: $selectedListItems,
-            onCreateQuickNote: { requestCreateQuickNote() },
-            onImportMedia: { requestImportMedia() },
             onScreenshot: {
                 ScreenshotManager.shared.startCapture(mode: effectiveScreenshotMode())
             },
@@ -669,13 +679,6 @@ struct RootView: View {
             showHiddenRecordings: effectiveShowHiddenRecordings,
             allowsMultipleSelection: experienceStore.policy.allows(.batchOperations),
             editingItemID: $editingItemID,
-            onRefresh: {
-                let result = await FileSyncService.syncFromDisk(
-                    context: modelContext,
-                    excludeFolderNames: MeetingRecorderService.shared.activeRecordingFolderNames
-                )
-                handleSyncResult(result, isManualRefresh: true)
-            },
             isMeetingRecording: viewModel.isMeetingRecording,
             isMeetingRecordingStarting: viewModel.isMeetingRecordingStarting,
             isWaitingForRecordingPermission: viewModel.meetingRecorder.recordingPermissionNotice == .waiting,
@@ -688,8 +691,7 @@ struct RootView: View {
                 #endif
             }
         )
-        // 列表栏默认拉到最宽（ideal = max），用户仍可拖窄
-        .navigationSplitViewColumnWidth(min: 240, ideal: 400, max: 400)
+        .navigationSplitViewColumnWidth(min: 240, ideal: 320, max: 400)
         #if os(macOS)
         .overlay {
             if isDragTargeted {
@@ -737,12 +739,30 @@ struct RootView: View {
     /// 详情视图（按列表项类型分流）
     private var detailView: some View {
         detailContent
+            .navigationTitle(AppBranding.displayName)
+            // 右侧栏和录音状态会占用标题区。保留窗口名称，让工具栏优先显示操作。
+            .toolbar(removing: layoutDirection == .rightToLeft || viewModel.isMeetingRecording ? .title : nil)
             // 会议录音状态徽章常驻详情列顶部工具栏，替代原先的底部悬浮条
             .toolbar {
                 if viewModel.isMeetingRecording {
                     ToolbarItem(placement: .principal) {
                         recordingStatusBadge
                     }
+                }
+                // 侧栏最窄时只容得下两个采集按钮。导入和新建在隐藏侧栏后仍可直接使用。
+                ToolbarItemGroup(placement: .primaryAction) {
+                    Button("导入", systemImage: "square.and.arrow.down", action: requestImportMedia)
+                        .help("导入音频或视频（m4a / mp3 / wav / mp4 / mov / m4v）")
+                        .accessibilityIdentifier("toolbar.import")
+                    Button("新建快捷笔记", systemImage: "square.and.pencil", action: requestCreateQuickNote)
+                        .help("新建快捷笔记")
+                        .accessibilityIdentifier("toolbar.newNote")
+                }
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.fixed, placement: .primaryAction)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    refreshLibraryButton
                 }
                 // 右上角处理队列入口（下载模型 / 转写 / 总结 / 润色标题 / 画面分析 / 拆解待办）。
                 // 外观交给系统工具栏原生渲染（不自绘背景、不隐藏共享背景）
@@ -752,33 +772,35 @@ struct RootView: View {
             }
     }
 
+    private var refreshLibraryButton: some View {
+        Button {
+            guard !isRefreshing else { return }
+            isRefreshing = true
+            Task {
+                defer { isRefreshing = false }
+                let result = await FileSyncService.syncFromDisk(
+                    context: modelContext,
+                    excludeFolderNames: MeetingRecorderService.shared.activeRecordingFolderNames,
+                    capability: persistence.capability
+                )
+                handleSyncResult(result, isManualRefresh: true)
+            }
+        } label: {
+            if isRefreshing {
+                ProgressView().controlSize(.small).accessibilityLabel("同步中…")
+            } else {
+                Label("刷新", systemImage: "arrow.clockwise")
+            }
+        }
+        .accessibilityIdentifier("library.refresh")
+        .help(isRefreshing ? "正在同步磁盘与数据库" : "重新加载列表")
+        .disabled(isRefreshing)
+    }
+
     @ViewBuilder
     private var detailContent: some View {
         if !hasVisibleListItems {
-            // 列表无任何可见条目（真空或条目被全部隐藏）：旧实现返回 `Color.clear`，
-            // 右侧是一片纯空白——用户既不知道能做什么，也看不到任何入口。
-            // 首次使用的三个操作与工具栏/菜单共用入口。
-            ContentUnavailableView {
-                Label("暂无条目", systemImage: "tray")
-            } description: {
-                if experienceStore.isPro && (!recordings.isEmpty || !quickNotes.isEmpty) {
-                    Text("导入音频或视频，或新建快捷笔记开始使用（条目被隐藏时可切换「显示隐藏条目」找回）")
-                }
-            } actions: {
-                Button(action: toggleMeetingRecording) {
-                    Label(viewModel.isMeetingRecording ? "停止录音" : "开始会议录音",
-                          systemImage: viewModel.isMeetingRecording ? "stop.circle" : "record.circle")
-                }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("firstRecord")
-                .disabled(viewModel.isMeetingRecordingStarting)
-                Button("导入", systemImage: "square.and.arrow.down") { requestImportMedia() }
-                Button("新建快捷笔记", systemImage: "text.pad.header.badge.plus") { requestCreateQuickNote() }
-                Button("首次使用指引") { openWindow(id: OnboardingView.windowID) }
-                    .buttonStyle(.link)
-                    .accessibilityIdentifier("firstUseGuide")
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            libraryStartView(isEmpty: true)
         } else if selectedListItems.count > 1 {
             // 多选：不展示单条详情，提示当前选中数量
             ContentUnavailableView(
@@ -830,26 +852,74 @@ struct RootView: View {
                 .onChange(of: note.id) { _, _ in syncDetailSelection() }
             }
         } else {
-            // 空状态：Slogan 压在「选择一个录音或笔记」之上。图标与标题仍交给 ContentUnavailableView
-            // 的标准排版（label 闭包里嵌套的 Label 会沿用同一套样式），文案走 Localizable.xcstrings
-            ContentUnavailableView {
-                VStack(spacing: 10) {
-                    Text(verbatim: AppBranding.displayName)
-                        .font(.system(size: 36))
-                        .foregroundStyle(.secondary)
-                    Label("选择一个条目", systemImage: "tray")
-                }
-            } description: {
-                Text("从左侧列表选择，或导入音视频、新建笔记")
-            } actions: {
-                // 旧实现在这里放 `EmptyView()`：文案让用户"点击工具栏新建"却不给可点入口
-                Button("导入", systemImage: "square.and.arrow.down") { requestImportMedia() }
-                Button("笔记", systemImage: "text.pad.header.badge.plus") { requestCreateQuickNote() }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            libraryStartView(isEmpty: false)
         }
     }
-    
+
+    /// 空库和未选择条目共享操作；隐藏提示只在专业模式下出现。
+    private func libraryStartView(isEmpty: Bool) -> some View {
+        // ContentUnavailableView 会限制操作区的理想宽度，在宽窗中也会迫使三项操作换行。
+        GeometryReader { geometry in
+            ScrollView {
+                VStack(spacing: 20) {
+                    Image(nsImage: NSApplication.shared.applicationIconImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 80, height: 80)
+                        .accessibilityHidden(true)
+                    Text(isEmpty ? "录音与笔记" : "选择一个条目")
+                        .font(.title.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+
+                    if isEmpty && experienceStore.isPro && (!recordings.isEmpty || !quickNotes.isEmpty) {
+                        Text("隐藏的录音与笔记可在「设置 → 数据管理 → 显示隐藏的条目」中查看")
+                            .foregroundStyle(EntryColor.metadata)
+                            .frame(maxWidth: 400)
+                    }
+
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { libraryActions }.fixedSize()
+                        VStack(spacing: 10) { libraryActions }
+                    }
+                    .controlSize(.large)
+
+                    if isEmpty {
+                        Button("首次使用指引") { openWindow(id: OnboardingView.windowID) }
+                            .buttonStyle(.link)
+                            .accessibilityIdentifier("firstUseGuide")
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .padding(24)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+
+    @ViewBuilder
+    private var libraryActions: some View {
+        Button(action: toggleMeetingRecording) {
+            if viewModel.isMeetingRecordingStarting {
+                Label(viewModel.meetingRecorder.recordingPermissionNotice == .waiting
+                      ? "正在准备系统录音…" : "正在启动录音…", systemImage: "hourglass")
+            } else {
+                Label(viewModel.isMeetingRecording ? "停止录音" : "开始会议录音",
+                      systemImage: viewModel.isMeetingRecording ? "stop.circle.fill" : "record.circle")
+            }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(viewModel.isMeetingRecording ? .red : nil)
+        .accessibilityIdentifier("firstRecord")
+        .disabled(viewModel.isMeetingRecordingStarting)
+        Button("导入音频或视频…", systemImage: "square.and.arrow.down", action: requestImportMedia)
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("library.import")
+        Button("新建快捷笔记", systemImage: "square.and.pencil", action: requestCreateQuickNote)
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("library.newNote")
+    }
+
     // MARK: - 会议录音控制（macOS）
 
     #if os(macOS)
@@ -1492,6 +1562,20 @@ struct RootView: View {
     private func handleSyncResult(_ result: FileSyncService.SyncResult, isManualRefresh: Bool) {
         var lines: [String] = []
 
+        switch result.status {
+        case .completed: break
+        case .skipped:
+            lines.append(String(localized: "本次扫描已跳过，请稍后刷新。"))
+        case .partial:
+            if !result.unreadableFolderNames.isEmpty {
+                lines.append(String(format: String(localized: "部分文件夹无法读取（%d 个），请检查磁盘连接与权限后刷新。"), result.unreadableFolderNames.count))
+            } else {
+                lines.append(String(localized: "数据同步完成但保存到数据库失败，重启应用后可能需要重新加载。"))
+            }
+        case .failed:
+            lines.append(String(localized: "无法完成磁盘对账，请检查磁盘连接与权限后刷新。待处理任务已保留。"))
+        }
+
         if !result.recovered.isEmpty {
             let details = result.recovered.map { info -> String in
                 let minutes = Int((info.duration / 60).rounded())
@@ -1515,8 +1599,8 @@ struct RootView: View {
             lines.append(String(localized: "同步完成，无新内容"))
         }
 
-        withAnimation(.easeInOut) { syncBannerSymbol = "arrow.clockwise.circle.fill" }
-        showTransientBanner(lines.joined(separator: "\n"))
+        withAnimation(feedbackAnimation) { syncBannerSymbol = "arrow.clockwise.circle.fill" }
+        showTransientBanner(lines.joined(separator: "\n"), isWarning: result.status != .completed || result.saveFailed)
 
         // 恢复失败：分片已保留，需要用户明确知晓（走模态 alert）
         if !result.recoveryFailedNames.isEmpty {
@@ -1561,7 +1645,7 @@ struct RootView: View {
         action: (() -> Void)? = nil,
         isWarning: Bool = false
     ) {
-        withAnimation(.easeInOut) {
+        withAnimation(feedbackAnimation) {
             syncBannerIsWarning = isWarning
             syncBannerText = text
             syncBannerActionTitle = actionTitle
@@ -1571,7 +1655,7 @@ struct RootView: View {
         syncBannerDismissTask = Task {
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled else { return }
-            withAnimation(.easeInOut) {
+            withAnimation(feedbackAnimation) {
                 syncBannerText = nil
                 syncBannerActionTitle = nil
                 syncBannerAction = nil
@@ -1581,7 +1665,7 @@ struct RootView: View {
 
     /// 收起横幅（统一清理文本与动作，避免动作按钮残留到下一次横幅）
     private func dismissTransientBanner() {
-        withAnimation(.easeInOut) {
+        withAnimation(feedbackAnimation) {
             syncBannerText = nil
             syncBannerActionTitle = nil
             syncBannerAction = nil
@@ -1641,6 +1725,8 @@ struct RootView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("关闭")
@@ -1711,6 +1797,8 @@ struct RootView: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("关闭")
@@ -1725,16 +1813,10 @@ struct RootView: View {
     }
 
     private var recordingStatusBadge: some View {
-        HStack(spacing: 18) {
-            // 布局占位用的空文本：标记为装饰，避免 VoiceOver 读到空元素
-            Text(" ")
-                .font(.caption.monospacedDigit())
-                .accessibilityHidden(true)
-            // 闪烁红点表示录音中
-            Circle()
-                .fill(.red)
-                .frame(width: 8, height: 8)
-                .opacity(0.8)
+        HStack(spacing: 8) {
+            Image(systemName: "record.circle.fill")
+                .foregroundStyle(.red)
+                .accessibilityLabel("录音中")
 
             // 计时文本关到独立子视图：@Observable 按 body 实际读取的属性做依赖追踪，
             // 旧写法在 RootView.body 内读 recordingElapsed → 录音期间整棵根视图
@@ -1781,7 +1863,9 @@ struct RootView: View {
                 .pickerStyle(.inline)
             } label: {
                 Image(systemName: viewModel.isRecordingMuted ? "mic.slash.fill" : "mic.fill")
-                    .font(.caption)
+                    .font(.body)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
                     .foregroundStyle(viewModel.isRecordingMuted ? .orange : .secondary)
             }
             .menuStyle(.borderlessButton)
@@ -1801,26 +1885,21 @@ struct RootView: View {
                 Divider().frame(height: 12)
             }
 
-
-
             // 会议录音仅 macOS 支持，停止按钮同样限 macOS（iOS 上此徽章不可达）
             #if os(macOS)
             Button(role: .destructive) {
                 toggleMeetingRecording()
             } label: {
                 Image(systemName: "stop.circle.fill")
-                    .font(.caption)
+                    .font(.title2)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             .help("停止录音")
             // .help 只提供鼠标 tooltip；VoiceOver 读到的是 SF Symbol 名，需显式 label
             .accessibilityLabel("停止录音")
             #endif
-            
-            // 布局占位用的空文本：标记为装饰，避免 VoiceOver 读到空元素
-            Text(" ")
-                .font(.caption.monospacedDigit())
-                .accessibilityHidden(true)
         }
         // 徽章现置于工具栏：macOS 工具栏会为条目自带一层容器底色，
         // 不再叠加原底部悬浮条的胶囊背景/内边距/过渡，避免“两层套娃”观感

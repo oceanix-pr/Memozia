@@ -72,6 +72,72 @@ struct PIIScrubMapping: Sendable {
     var isEmpty: Bool { pairs.isEmpty }
 }
 
+/// 已转换为文字的输入共用端点和隐私策略，映射只活在本次请求内。
+struct PIITextInput: Sendable {
+    let text: String
+    let mapping: PIIScrubMapping
+    let wasScrubbed: Bool
+
+    init(_ source: String, config: LLMConfigSnapshot, enabled: Bool) {
+        wasScrubbed = enabled && config.shouldScrubText
+        if wasScrubbed {
+            let prepared = PIIScrubService.scrub(source)
+            text = prepared.scrubbed
+            mapping = prepared.mapping
+        } else {
+            text = source
+            mapping = .empty
+        }
+    }
+
+    func restore(_ value: String) -> String { PIIScrubService.restore(value, mapping: mapping) }
+}
+
+/// SSE 可能在占位符中间分片。锁保护缓冲与发出顺序，每个流各持有一个实例。
+final class PIIRestoringStream: @unchecked Sendable {
+    private let lock = NSLock()
+    private var pending = ""
+    private let mapping: PIIScrubMapping
+    private let emit: @Sendable (String) -> Void
+
+    init(mapping: PIIScrubMapping, emit: @escaping @Sendable (String) -> Void) {
+        self.mapping = mapping
+        self.emit = emit
+    }
+
+    func append(_ token: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        pending += token
+        var boundary = pending.endIndex
+        if !mapping.isEmpty, let opening = pending.lastIndex(where: { $0 == "[" || $0 == "［" }),
+           !pending[opening...].contains(where: { $0 == "]" || $0 == "］" }) {
+            boundary = opening
+        }
+        if !mapping.isEmpty {
+            while boundary > pending.startIndex, pending[pending.index(before: boundary)] == "\\" {
+                boundary = pending.index(before: boundary)
+            }
+        }
+        let ready = String(pending[..<boundary])
+        pending.removeSubrange(..<boundary)
+        if !ready.isEmpty { emit(PIIScrubService.restore(ready, mapping: mapping)) }
+    }
+
+    func finish() {
+        lock.lock()
+        defer { lock.unlock() }
+        if !pending.isEmpty { emit(PIIScrubService.restore(pending, mapping: mapping)) }
+        pending = ""
+    }
+
+    func reset() {
+        lock.lock()
+        defer { lock.unlock() }
+        pending = ""
+    }
+}
+
 /// PII 去标识化服务
 ///
 /// 送入云端大模型前把敏感信息替换为占位符（如“张伟”→“[人名1]”、手机号→“[电话1]”），
