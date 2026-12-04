@@ -12,10 +12,12 @@ final class HomepageCaptureUITests: XCTestCase {
         let otherTitles: [String]
         let speakers: [String]
         let transcript: [String]
+        let speakerOrder: [Int]
         let summary: String
         let tasks: [String]
         let summaryTab: String
         let writeButton: String
+        let closeButton: String
     }
 
     func testCaptureHomepage() throws {
@@ -31,6 +33,8 @@ final class HomepageCaptureUITests: XCTestCase {
     }
 
     private func capture(_ fixture: Fixture) throws {
+        XCTAssertEqual(fixture.speakerOrder.count, fixture.transcript.count)
+        XCTAssertTrue(fixture.speakerOrder.allSatisfy { fixture.speakers.indices.contains($0) })
         let home = FileManager.default.temporaryDirectory.appendingPathComponent("Memozia-Homepage-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: home) }
@@ -59,7 +63,16 @@ final class HomepageCaptureUITests: XCTestCase {
         let meeting = app.outlines.firstMatch.descendants(matching: .any)
             .matching(NSPredicate(format: "label CONTAINS %@", fixture.title)).firstMatch
         XCTAssertTrue(meeting.waitForExistence(timeout: 20))
-        RunLoop.current.run(until: Date().addingTimeInterval(5))
+        let dismiss = window.buttons.matching(NSPredicate(
+            format: "label == %@ AND identifier != %@", fixture.closeButton, "_XCUI:CloseWindow"
+        )).firstMatch
+        if dismiss.waitForExistence(timeout: 1) {
+            dismiss.click()
+            XCTAssertTrue(dismiss.waitForNonExistence(timeout: 3))
+        }
+        window.typeKey(.escape, modifierFlags: [])
+        window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.32)).click()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
         attach(window, fixture.language, "01-workspace")
         meeting.click()
         XCTAssertTrue(app.buttons["playback.toggle"].waitForExistence(timeout: 10))
@@ -133,7 +146,7 @@ final class HomepageCaptureUITests: XCTestCase {
             if index == 0 {
                 let transcript: [[String: Any]] = fixture.transcript.enumerated().map { offset, text in
                     ["startTime": Double(offset * 70), "endTime": Double(offset * 70 + 55),
-                     "speaker": fixture.speakers[offset % fixture.speakers.count], "text": text]
+                     "speaker": fixture.speakers[fixture.speakerOrder[offset]], "text": text]
                 }
                 try json(transcript, to: folder.appendingPathComponent("transcript.json"))
                 try fixture.summary.write(to: folder.appendingPathComponent("summary.md"), atomically: true, encoding: .utf8)

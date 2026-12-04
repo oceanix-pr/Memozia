@@ -4,6 +4,8 @@ The eleven READMEs describe the current macOS app. Ten use their corresponding i
 
 `fixtures.json` supplies fictional product-team meetings, work-role speaker labels, transcripts, summaries and tasks. Audio fixtures are silent and playable. Keep examples focused on routine product work and write in a neutral, considerate tone. These assets demonstrate the interface, not recognition accuracy or processing speed.
 
+Speaker assignments are explicit in each fixture. Keep role names and task ownership consistent when revising the demonstration content.
+
 `HomepageCaptureUITests.swift` is an opt-in capture utility kept outside the test target. It uses the app's existing isolated interface-test entry point: a temporary home, temporary entry folders, an in-memory database and a process-only encryption key. It does not access personal recordings or Keychain, run inference, download models, start a recording, or export tasks to Reminders. The UI test launches and terminates the app, so close your normal Memozia session first.
 
 From the repository root, temporarily add the capture utility and generate the project:

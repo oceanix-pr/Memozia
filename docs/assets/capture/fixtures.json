@@ -27,7 +27,15 @@
       "Collect feedback from preview testers"
     ],
     "summaryTab": "Summary",
-    "writeButton": "Write to Reminders"
+    "writeButton": "Write to Reminders",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      1,
+      2
+    ],
+    "closeButton": "Close"
   },
   {
     "language": "zh-Hans",
@@ -57,7 +65,15 @@
       "收集预览版用户反馈"
     ],
     "summaryTab": "总结",
-    "writeButton": "写入提醒事项"
+    "writeButton": "写入提醒事项",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      1,
+      2
+    ],
+    "closeButton": "关闭"
   },
   {
     "language": "ja",
@@ -87,7 +103,15 @@
       "プレビュー利用者の意見を収集"
     ],
     "summaryTab": "要約",
-    "writeButton": "リマインダーに書き込む"
+    "writeButton": "リマインダーに書き込む",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      1,
+      2
+    ],
+    "closeButton": "閉じる"
   },
   {
     "language": "ko",
@@ -117,7 +141,15 @@
       "미리보기 사용자 의견 수집"
     ],
     "summaryTab": "요약",
-    "writeButton": "알림에 쓰기"
+    "writeButton": "알림에 쓰기",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      1,
+      2
+    ],
+    "closeButton": "닫기"
   },
   {
     "language": "es",
@@ -147,7 +179,15 @@
       "Recoger comentarios de los primeros usuarios"
     ],
     "summaryTab": "Resumen",
-    "writeButton": "Escribir en Recordatorios"
+    "writeButton": "Escribir en Recordatorios",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      1,
+      2
+    ],
+    "closeButton": "Cerrar"
   },
   {
     "language": "fr",
@@ -177,7 +217,15 @@
       "Recueillir les avis des premiers utilisateurs"
     ],
     "summaryTab": "Résumé",
-    "writeButton": "Écrire dans Rappels"
+    "writeButton": "Écrire dans Rappels",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      0,
+      1
+    ],
+    "closeButton": "Fermer"
   },
   {
     "language": "ru",
@@ -207,7 +255,15 @@
       "Собрать отзывы пользователей"
     ],
     "summaryTab": "Резюме",
-    "writeButton": "Записать в Напоминания"
+    "writeButton": "Записать в Напоминания",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      0,
+      1
+    ],
+    "closeButton": "Закрыть"
   },
   {
     "language": "ar",
@@ -237,7 +293,15 @@
       "جمع آراء المستخدمين"
     ],
     "summaryTab": "ملخص",
-    "writeButton": "كتابة إلى التذكيرات"
+    "writeButton": "كتابة إلى التذكيرات",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      0,
+      1
+    ],
+    "closeButton": "إغلاق"
   },
   {
     "language": "th",
@@ -267,7 +331,15 @@
       "รวบรวมความคิดเห็นจากผู้ใช้"
     ],
     "summaryTab": "สรุป",
-    "writeButton": "เขียนลงเตือนความจำ"
+    "writeButton": "เขียนลงเตือนความจำ",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      0,
+      1
+    ],
+    "closeButton": "ปิด"
   },
   {
     "language": "vi",
@@ -297,6 +369,14 @@
       "Thu thập phản hồi của người dùng"
     ],
     "summaryTab": "Tóm tắt",
-    "writeButton": "Ghi vào Lời nhắc"
+    "writeButton": "Ghi vào Lời nhắc",
+    "speakerOrder": [
+      0,
+      1,
+      2,
+      0,
+      1
+    ],
+    "closeButton": "Đóng"
   }
 ]
