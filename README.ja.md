@@ -44,6 +44,10 @@
 
 </details>
 
+## デザインへの謝辞
+
+DickWu 氏が開発した [Apple Design Skill](https://github.com/dickwu/apple-design-skill) に感謝します。Apple の Human Interface Guidelines に沿って Memozia の macOS インターフェースを見直す際の参考になりました。
+
 ## 初回起動と設定
 
 プレビュー版はアドホック署名で配布し、Apple の公証は受けていません。macOS にブロックされた場合は [Apple の案内](https://support.apple.com/ja-jp/102445)を確認してください。利用に Xcode は不要です。

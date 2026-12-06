@@ -44,6 +44,10 @@
 
 </details>
 
+## คำขอบคุณด้านการออกแบบ
+
+ขอขอบคุณ DickWu ผู้พัฒนา [Apple Design Skill](https://github.com/dickwu/apple-design-skill) ซึ่งเราใช้เป็นแนวทางในการทบทวนอินเทอร์เฟซของ Memozia บน macOS ตาม Human Interface Guidelines ของ Apple
+
 ## การเปิดครั้งแรกและการตั้งค่า
 
 รุ่นทดลองใช้การลงนามแบบ ad hoc และยังไม่ผ่านการรับรองจาก Apple หาก macOS ปิดกั้นการเปิด โปรดทำตาม[คำแนะนำของ Apple](https://support.apple.com/th-th/102445) ไม่ต้องติดตั้ง Xcode เพื่อใช้แอป

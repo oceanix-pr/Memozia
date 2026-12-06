@@ -65,6 +65,10 @@ Memozia（聞墨集）是一款支援全流程本機處理的多語言原生 mac
 - **檔案優先儲存**：`~/Documents/Memozia/` 中的項目資料夾是權威資料來源，SwiftData 作為索引，方便瀏覽、備份與復原。
 - **多語言介面**：提供 21 個介面語言區域，可跟隨系統語言，也可在「設定 → 關於」切換；轉錄與摘要語言在語音設定中選擇。新使用者預設進入普通模式，專業模式在「關於」中啟用。
 
+### 設計致謝
+
+特別感謝 DickWu 開發的 [Apple Design Skill](https://github.com/dickwu/apple-design-skill)，讓我們在依照 Apple《人機介面指南》檢視 Memozia 的 macOS 介面時有所參考。
+
 ### 多語言支援現況
 
 - **介面本地化**：簡體中文是來源語言，另有 20 種目標語言。文案由 String Catalog 管理；近期新增文案仍須補譯，建置前執行 `Scripts/check_l10n.py` 核對缺口。

@@ -44,6 +44,10 @@ Comparez la transcription horodatée, avec identification des intervenants, à l
 
 </details>
 
+## Remerciements pour la conception
+
+Merci à DickWu d’avoir créé [Apple Design Skill](https://github.com/dickwu/apple-design-skill), qui nous a servi de référence pour évaluer l’interface macOS de Memozia à la lumière des Human Interface Guidelines d’Apple.
+
 ## Premier lancement et configuration
 
 La version d’aperçu utilise une signature ad hoc et n’est pas notariée par Apple. Si macOS bloque son ouverture, consultez les [instructions d’Apple](https://support.apple.com/fr-fr/102445). Xcode n’est pas nécessaire pour utiliser l’app.

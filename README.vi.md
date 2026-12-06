@@ -44,6 +44,10 @@
 
 </details>
 
+## Lời cảm ơn về thiết kế
+
+Xin cảm ơn DickWu đã tạo ra [Apple Design Skill](https://github.com/dickwu/apple-design-skill), tài liệu tham khảo giúp chúng tôi rà soát giao diện Memozia trên macOS theo Human Interface Guidelines của Apple.
+
 ## Lần mở đầu tiên và thiết lập
 
 Bản xem trước dùng chữ ký ad hoc và chưa qua quy trình xác thực (notarization) của Apple. Nếu macOS chặn ứng dụng, hãy làm theo [hướng dẫn của Apple](https://support.apple.com/vi-vn/102445). Không cần Xcode để sử dụng ứng dụng.

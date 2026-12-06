@@ -44,6 +44,10 @@
 
 </details>
 
+## 디자인 감사의 말
+
+Apple의 휴먼 인터페이스 가이드라인에 따라 Memozia의 macOS 인터페이스를 검토하는 데 참고가 된 [Apple Design Skill](https://github.com/dickwu/apple-design-skill)을 만든 DickWu에게 감사드립니다.
+
 ## 첫 실행과 설정
 
 미리보기는 임시 서명을 사용하며 Apple의 공증을 받지 않았습니다. macOS가 실행을 차단하면 [Apple 안내](https://support.apple.com/ko-kr/102445)를 확인하세요. 사용에 Xcode는 필요하지 않습니다.

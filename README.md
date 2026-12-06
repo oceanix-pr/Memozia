@@ -44,6 +44,10 @@ Review timestamped, speaker-labelled text alongside its recording. Read the summ
 
 </details>
 
+## Design acknowledgments
+
+Special thanks to DickWu for creating [Apple Design Skill](https://github.com/dickwu/apple-design-skill), a reference we used to review Memozia’s macOS interface against Apple’s Human Interface Guidelines.
+
 ## First launch and setup
 
 The preview uses ad-hoc signing and has not been notarized by Apple. If macOS blocks it, follow [Apple’s opening instructions](https://support.apple.com/en-us/102445). No Xcode is needed to use the app.

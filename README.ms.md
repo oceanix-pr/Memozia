@@ -46,6 +46,10 @@ Bandingkan transkrip yang mempunyai cap masa dan label penutur dengan rakaman as
 
 </details>
 
+## Penghargaan reka bentuk
+
+Terima kasih kepada DickWu kerana membangunkan [Apple Design Skill](https://github.com/dickwu/apple-design-skill), yang menjadi rujukan kami untuk menyemak antara muka Memozia pada macOS berpandukan Human Interface Guidelines Apple.
+
 ## Pelancaran pertama dan persediaan
 
 Versi pratonton menggunakan tandatangan ad hoc dan belum melalui proses pengesahan Apple (notarization). Jika macOS menghalang pelancaran, ikut [panduan Apple](https://support.apple.com/en-us/102445). Xcode tidak diperlukan untuk menggunakan aplikasi.

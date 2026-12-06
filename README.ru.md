@@ -44,6 +44,10 @@
 
 </details>
 
+## Благодарность за помощь с дизайном
+
+Спасибо DickWu за [Apple Design Skill](https://github.com/dickwu/apple-design-skill). Этот инструмент помог нам оценить интерфейс Memozia для macOS с опорой на рекомендации Apple Human Interface Guidelines.
+
 ## Первый запуск и настройка
 
 Предварительная версия имеет подпись ad hoc и не прошла нотариальную проверку Apple. Если macOS блокирует запуск, следуйте [инструкции Apple](https://support.apple.com/ru-ru/102445). Для использования приложения Xcode не нужен.

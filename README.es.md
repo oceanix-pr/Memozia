@@ -44,6 +44,10 @@ Contrasta la transcripción, con marcas de tiempo y hablantes, con la grabación
 
 </details>
 
+## Agradecimientos de diseño
+
+Gracias a DickWu por crear [Apple Design Skill](https://github.com/dickwu/apple-design-skill), una referencia para revisar la interfaz de Memozia en macOS a partir de las Human Interface Guidelines de Apple.
+
 ## Primer inicio y configuración
 
 La versión preliminar usa firma ad hoc y no está notarizada por Apple. Si macOS bloquea su apertura, consulta la [guía de Apple](https://support.apple.com/es-es/102445). No necesitas Xcode para usar la app.

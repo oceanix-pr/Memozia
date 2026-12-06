@@ -44,6 +44,10 @@
 
 </details>
 
+## 设计致谢
+
+特别感谢 DickWu 开发的 [Apple Design Skill](https://github.com/dickwu/apple-design-skill)，为我们依据 Apple《人机界面指南》审视 Memozia 的 macOS 界面提供了参考。
+
 ## 首次打开与设置
 
 预览版采用临时签名，尚未经过 Apple 公证。如果 macOS 阻止打开，请参阅 [Apple 的说明](https://support.apple.com/zh-cn/102445)。使用应用无需安装 Xcode。
