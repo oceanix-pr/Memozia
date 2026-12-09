@@ -30,6 +30,10 @@ private struct AVPlayerContainer: NSViewRepresentable {
             nsView.player = player
         }
     }
+
+    static func dismantleNSView(_ nsView: AVPlayerView, coordinator: ()) {
+        nsView.player = nil
+    }
 }
 
 /// 视频条目的画面理解页：播放器、关键帧时间轴与视觉纪要集中在同一处。
@@ -42,7 +46,9 @@ struct VideoUnderstandingView: View {
     var isReadOnly: Bool = false
 
     @Environment(\.modelContext) private var modelContext
-    @State private var player: AVPlayer?
+    @State private var player = AVPlayer()
+    @State private var loadedVideoURL: URL?
+    @State private var playbackLeaseID: UUID?
     @State private var storedFrames: [StoredVideoFrame] = []
     /// 两步式画面分析：第一步本地抽帧完成后的帧数与“是否继续分析”确认态
     @State private var extractedFrameCount = 0
@@ -119,6 +125,7 @@ struct VideoUnderstandingView: View {
         .alert("清理原始视频", isPresented: $showCleanupConfirm) {
             Button("取消", role: .cancel) { }
             Button("清理视频", role: .destructive) {
+                detachVideoItem()
                 viewModel.cleanupVideo(recording: recording, context: modelContext)
             }
         } message: {
@@ -449,26 +456,53 @@ struct VideoUnderstandingView: View {
     }
 
     private func configurePlayer() {
-        teardownPlayer()
-        player = videoURL.map(AVPlayer.init(url:))
+        registerPlaybackLeaseIfNeeded()
+        guard let url = videoURL?.standardizedFileURL else {
+            detachVideoItem()
+            return
+        }
+        guard loadedVideoURL != url || player.currentItem == nil else { return }
+        player.pause()
+        loadedVideoURL = url
+        player.replaceCurrentItem(with: AVPlayerItem(url: url))
     }
 
-    /// 释放播放器：`pause()` 只停播放，不释放 AVURLAsset 持有的文件句柄与解码资源。
-    /// 主动清空当前条目再置 nil，避免「清理视频」删除原件后播放器仍指向已 unlink 的 URL
-    ///（界面表现为黑屏而非明确的“原件已清理”）
+    private func registerPlaybackLeaseIfNeeded() {
+        guard playbackLeaseID == nil else { return }
+        let player = self.player
+        playbackLeaseID = MediaPlaybackCoordinator.register { mutatedURLs in
+            guard let currentURL = (player.currentItem?.asset as? AVURLAsset)?.url else { return }
+            if MediaPlaybackCoordinator.matches(playingURL: currentURL, mutatedURLs: mutatedURLs) {
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+            }
+        }
+    }
+
+    /// 卸载当前视频条目并释放底层文件句柄，保留可复用的 `AVPlayer`。
+    private func detachVideoItem() {
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        loadedVideoURL = nil
+    }
+
+    /// 视图离开时释放当前条目并注销协调器：`pause()` 只停播放，不释放 AVURLAsset 持有的文件句柄与解码资源。
     private func teardownPlayer() {
-        player?.pause()
-        player?.replaceCurrentItem(with: nil)
-        player = nil
+        detachVideoItem()
+        if let playbackLeaseID {
+            MediaPlaybackCoordinator.unregister(playbackLeaseID)
+            self.playbackLeaseID = nil
+        }
     }
 
     private func seekAndPlay(to seconds: TimeInterval) {
-        player?.seek(
+        guard player.currentItem != nil else { return }
+        player.seek(
             to: CMTime(seconds: seconds, preferredTimescale: 600),
             toleranceBefore: .zero,
             toleranceAfter: .zero
         )
-        player?.play()
+        player.play()
     }
 
     private func reloadStoredFrames() {

@@ -33,18 +33,22 @@ jobs:
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate
+        run: |
+          mkdir -p "${RUNNER_TEMP}/memozia-ci"
+          xcodegen generate > "${RUNNER_TEMP}/memozia-ci/Generate.log" 2>&1
 
       - name: Check localization resources
         run: python3 Scripts/check_l10n.py
 
       - name: Prepare package binary frameworks before build planning
         run: |
-          xcodebuild -resolvePackageDependencies -onlyUsePackageVersionsFromResolvedFile -skipPackageUpdates \
-            -project Memozia.xcodeproj -scheme Memozia \
-            -derivedDataPath "${RUNNER_TEMP}/memozia-ci/DerivedData"
-          MEMOZIA_PACKAGE_CACHE_PATH="${RUNNER_TEMP}/memozia-ci/DerivedData/SourcePackages" \
-            bash Scripts/fix_onnxruntime_framework.sh
+          {
+            xcodebuild -resolvePackageDependencies -onlyUsePackageVersionsFromResolvedFile -skipPackageUpdates \
+              -project Memozia.xcodeproj -scheme Memozia \
+              -derivedDataPath "${RUNNER_TEMP}/memozia-ci/DerivedData"
+            MEMOZIA_PACKAGE_CACHE_PATH="${RUNNER_TEMP}/memozia-ci/DerivedData/SourcePackages" \
+              bash Scripts/fix_onnxruntime_framework.sh
+          } > "${RUNNER_TEMP}/memozia-ci/Prepare.log" 2>&1
 
       - name: Build
         run: >-
@@ -58,6 +62,7 @@ jobs:
           CODE_SIGNING_REQUIRED=NO
           DEVELOPMENT_TEAM=
           build
+          > "${RUNNER_TEMP}/memozia-ci/Build.log" 2>&1
 
       - name: Run unit tests
         run: >-
@@ -72,6 +77,7 @@ jobs:
           DEVELOPMENT_TEAM=
           ENABLE_HARDENED_RUNTIME=NO
           test -only-testing:MemoziaTests
+          > "${RUNNER_TEMP}/memozia-ci/UnitTests.log" 2>&1
 
       - name: Run UI launch smoke test
         id: ui_smoke
@@ -102,7 +108,7 @@ jobs:
           test -only-testing:MemoziaUITests
           > "${RUNNER_TEMP}/memozia-ci/UI-Visual.log" 2>&1
 
-      # Screenshots, desktop recordings and accessibility text stay on the runner.
+      # Raw build/test paths, screenshots, recordings and accessibility text stay on the runner.
       - name: Summarize UI checks
         if: always()
         env:

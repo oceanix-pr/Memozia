@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import SwiftData
 import Testing
@@ -346,6 +347,96 @@ struct MediaCleanupTests {
             #expect(result.message.contains(first.title) && result.message.contains(second.title))
             #expect(third.sourceImageFileName == nil)
             #expect(first.sourceImageFileName != nil && second.sourceImageFileName != nil)
+        }
+    }
+
+    @Test func playbackCoordinatorMatchesExactFileAndParentFolderWithoutSiblingFalsePositives() {
+        let playing = URL(fileURLWithPath: "/tmp/Memozia/20261209/audio.m4a")
+        #expect(MediaPlaybackCoordinator.matches(playingURL: playing, mutatedURLs: [playing]))
+        #expect(MediaPlaybackCoordinator.matches(
+            playingURL: playing,
+            mutatedURLs: [URL(fileURLWithPath: "/tmp/Memozia/20261209")]
+        ))
+        #expect(!MediaPlaybackCoordinator.matches(
+            playingURL: playing,
+            mutatedURLs: [URL(fileURLWithPath: "/tmp/Memozia/2026120")]
+        ))
+        #expect(!MediaPlaybackCoordinator.matches(
+            playingURL: playing,
+            mutatedURLs: [URL(fileURLWithPath: "/tmp/Memozia/20261209/other.m4a")]
+        ))
+    }
+
+    @Test func audioPlayerStateReusesSinglePlayerAndDetachesItemsOnUnloadAndInvalidate() async throws {
+        try await withSandbox { _, context in
+            let first = try recording(context, folder: "20261209000001")
+            let second = try recording(context, folder: "20261209000002")
+            let state = AudioPlayerState()
+            defer { state.invalidate() }
+            let initialPlayer = state.player
+
+            state.load(url: first.fileURL)
+            #expect(state.player === initialPlayer)
+            #expect(state.hasLoadedItem && state.currentURL == first.fileURL.standardizedFileURL)
+            #expect(state.player.currentItem != nil)
+
+            state.load(url: second.fileURL)
+            #expect(state.player === initialPlayer)
+            #expect(state.hasLoadedItem && state.currentURL == second.fileURL.standardizedFileURL)
+            #expect(state.player.currentItem != nil)
+
+            state.unload()
+            #expect(state.player === initialPlayer)
+            #expect(!state.hasLoadedItem && state.currentURL == nil)
+            #expect(state.player.currentItem == nil)
+
+            state.load(url: first.fileURL)
+            state.invalidate()
+            #expect(!state.hasLoadedItem && state.player.currentItem == nil)
+
+            // invalidate 后再次 load 应重新挂载观察者并正常加载
+            state.load(url: second.fileURL)
+            #expect(state.player === initialPlayer)
+            #expect(state.hasLoadedItem && state.player.currentItem != nil)
+        }
+    }
+
+    @Test func cleanupAndDeleteReleaseMatchingPlayersWithoutAffectingUnrelatedPlayers() async throws {
+        try await withSandbox { _, context in
+            let cleaned = try recording(context, folder: "20261209000003")
+            let deleted = try recording(context, folder: "20261209000004")
+            let kept = try recording(context, folder: "20261209000005")
+
+            let cleanedPlayer = AudioPlayerState()
+            let deletedPlayer = AudioPlayerState()
+            let keptPlayer = AudioPlayerState()
+            defer {
+                cleanedPlayer.invalidate()
+                deletedPlayer.invalidate()
+                keptPlayer.invalidate()
+            }
+
+            cleanedPlayer.load(url: cleaned.fileURL)
+            deletedPlayer.load(url: deleted.fileURL)
+            keptPlayer.load(url: kept.fileURL)
+
+            let request = try #require(MediaCleanupRequest(kind: .audio, items: [.recording(cleaned)]))
+            let result = try await MediaCleanupService(isBusy: { false }).cleanup(
+                request, context: context, persistence: .readWrite
+            )
+            #expect(result.cleanedCount == 1 && result.failures.isEmpty)
+            #expect(!cleanedPlayer.hasLoadedItem && cleanedPlayer.player.currentItem == nil)
+            #expect(deletedPlayer.hasLoadedItem && deletedPlayer.player.currentItem != nil)
+            #expect(keptPlayer.hasLoadedItem && keptPlayer.player.currentItem != nil)
+
+            // 删除入口会先读取待办侧数据；用有效合成文档替换通用夹具的占位字节。
+            try TodoDocument(source: "manual", model: "test", items: []).save(to: deleted.folderURL)
+            let deletedFolder = deleted.folderURL
+            let viewModel = RecordingViewModel()
+            viewModel.deleteRecording(deleted, context: context, deleteFile: true)
+            #expect(!viewModel.showError && !FileManager.default.fileExists(atPath: deletedFolder.path))
+            #expect(!deletedPlayer.hasLoadedItem && deletedPlayer.player.currentItem == nil)
+            #expect(keptPlayer.hasLoadedItem && keptPlayer.player.currentItem != nil)
         }
     }
 }

@@ -111,6 +111,47 @@ struct MediaCleanupRequest {
     }
 }
 
+/// 媒体播放句柄协调器：在删除或替换磁盘音视频原件之前，同步令持有对应文件（或其父目录）
+/// 的 `AVPlayer` 暂停并 `replaceCurrentItem(with: nil)`，避免 CoreMedia ReadScheduler 在
+/// 底层文件已被 unlink/替换后仍执行预读回调触发异常。
+@MainActor
+enum MediaPlaybackCoordinator {
+    private struct Entry {
+        let id: UUID
+        let releaseIfMatching: @MainActor ([URL]) -> Void
+    }
+
+    private static var entries: [Entry] = []
+
+    static func register(releaseIfMatching: @escaping @MainActor ([URL]) -> Void) -> UUID {
+        let id = UUID()
+        entries.append(Entry(id: id, releaseIfMatching: releaseIfMatching))
+        return id
+    }
+
+    static func unregister(_ id: UUID) {
+        entries.removeAll { $0.id == id }
+    }
+
+    /// 在删除或替换磁盘媒体文件前调用，同步释放匹配的播放器句柄。
+    static func releasePlayers(for urls: [URL]) {
+        let standardized = urls.map(\.standardizedFileURL)
+        guard !standardized.isEmpty else { return }
+        for entry in entries {
+            entry.releaseIfMatching(standardized)
+        }
+    }
+
+    /// 判断播放器当前打开的路径是否落入即将变更的文件或目录内。
+    static func matches(playingURL: URL, mutatedURLs: [URL]) -> Bool {
+        let playingPath = playingURL.standardizedFileURL.path
+        return mutatedURLs.contains { mutated in
+            let path = mutated.standardizedFileURL.path
+            return playingPath == path || playingPath.hasPrefix(path + "/")
+        }
+    }
+}
+
 /// 媒体清理只删除明确的单个文件；文件夹和全部派生内容均保留。
 /// 主 actor 仅处理模型，后台 I/O 只携带 URL 或文本快照。
 @MainActor
@@ -266,6 +307,8 @@ final class MediaCleanupService {
                 }
                 try Task.checkCancellation()
                 guard !isBusy() else { throw CleanupError.busy }
+                // 删除磁盘原件前先同步卸载持有该文件的播放器条目，避免 CoreMedia 预读已 unlink 的文件。
+                MediaPlaybackCoordinator.releasePlayers(for: [target.url])
                 let bytes = try await Self.removeOriginalFile(at: target.url, in: target.item.folderURL)
                 result.cleanedCount += 1
                 result.freedBytes += bytes

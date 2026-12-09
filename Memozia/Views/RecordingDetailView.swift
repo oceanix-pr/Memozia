@@ -6,55 +6,113 @@ import os.log
 import AppKit
 #endif
 
-/// AVPlayer 的 Observable 包装器，驱动 SwiftUI 更新
+/// AVPlayer 的 Observable 包装器，驱动 SwiftUI 更新。
+/// 复用同一个 `AVPlayer` 实例并通过 `replaceCurrentItem(with:)` 切换条目，
+/// 并在卸载/销毁或底层文件即将被清理时显式解除 `AVPlayerItem`，避免 CoreMedia
+/// ReadScheduler 在播放器析构或文件被删除后仍执行预读回调。
 @MainActor
 @Observable
 final class AudioPlayerState {
     var isPlaying = false
     var currentTime: TimeInterval = 0
     var duration: TimeInterval = 0
+    private(set) var currentURL: URL?
 
-    private let player: AVPlayer
-    private var timeObserver: Any?
+    @ObservationIgnored let player: AVPlayer
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var durationLoadTask: Task<Void, Never>?
+    @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var playbackLeaseID: UUID?
     /// 限定区间播放的结束秒数（`playRange` 写入，播到即自动暂停）；nil 表示不限
-    private var playRangeEnd: TimeInterval?
+    @ObservationIgnored private var playRangeEnd: TimeInterval?
 
-    init(player: AVPlayer) {
+    var hasLoadedItem: Bool { currentURL != nil }
+
+    init(player: AVPlayer = AVPlayer()) {
         self.player = player
-        setupObservers()
+    }
+
+    /// 加载新音频文件：复用同一个 `AVPlayer`，先取消旧时长任务再替换 `AVPlayerItem`。
+    func load(url: URL) {
+        let standardized = url.standardizedFileURL
+        ensureObserversInstalled()
+        loadGeneration += 1
+        let generation = loadGeneration
+        durationLoadTask?.cancel()
+        durationLoadTask = nil
+
+        playRangeEnd = nil
+        player.pause()
+        isPlaying = false
+        currentTime = 0
+        duration = 0
+        currentURL = standardized
+
+        let item = AVPlayerItem(url: standardized)
+        player.replaceCurrentItem(with: item)
+
+        durationLoadTask = Task { @MainActor [weak self] in
+            let dur = try? await item.asset.load(.duration)
+            guard let self, !Task.isCancelled, self.loadGeneration == generation else { return }
+            let seconds = dur.map(CMTimeGetSeconds) ?? 0
+            self.duration = (seconds.isFinite && seconds > 0) ? seconds : 0
+        }
+    }
+
+    /// 卸载当前音频条目并释放底层文件句柄，保留可复用的 `AVPlayer` 与观察者。
+    func unload() {
+        loadGeneration += 1
+        durationLoadTask?.cancel()
+        durationLoadTask = nil
+        playRangeEnd = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        currentURL = nil
+        isPlaying = false
+        currentTime = 0
+        duration = 0
     }
 
     /// 显式清理资源，避免 deinit 中访问 @MainActor 隔离属性
     func invalidate() {
+        unload()
         if let timeObserver = timeObserver {
             player.removeTimeObserver(timeObserver)
             self.timeObserver = nil
         }
-        player.pause()
-        isPlaying = false
+        if let playbackLeaseID {
+            MediaPlaybackCoordinator.unregister(playbackLeaseID)
+            self.playbackLeaseID = nil
+        }
     }
 
-    private func setupObservers() {
-        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            // queue 为 .main；用 assumeOnMainThread 而非 assumeIsolated，
-            // 避免 macOS 26 上无 Task 上下文时 executor 断言的崩溃隐患
-            MainActor.assumeOnMainThread {
-                self?.currentTime = CMTimeGetSeconds(time)
-                self?.isPlaying = self?.player.timeControlStatus == .playing
-                self?.pauseIfReachedPlayRangeEnd()
+    private func ensureObserversInstalled() {
+        if timeObserver == nil {
+            let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+            timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+                // queue 为 .main；用 assumeOnMainThread 而非 assumeIsolated，
+                // 避免 macOS 26 上无 Task 上下文时 executor 断言的崩溃隐患
+                MainActor.assumeOnMainThread {
+                    guard let self, self.currentURL != nil else { return }
+                    let seconds = CMTimeGetSeconds(time)
+                    self.currentTime = seconds.isFinite ? seconds : 0
+                    self.isPlaying = self.player.timeControlStatus == .playing
+                    self.pauseIfReachedPlayRangeEnd()
+                }
             }
         }
-
-        Task { @MainActor [weak self] in
-            if let item = self?.player.currentItem {
-                let dur = try? await item.asset.load(.duration)
-                self?.duration = dur.map(CMTimeGetSeconds) ?? 0
+        if playbackLeaseID == nil {
+            playbackLeaseID = MediaPlaybackCoordinator.register { [weak self] mutatedURLs in
+                guard let self, let playingURL = self.currentURL else { return }
+                if MediaPlaybackCoordinator.matches(playingURL: playingURL, mutatedURLs: mutatedURLs) {
+                    self.unload()
+                }
             }
         }
     }
 
     func togglePlayPause() {
+        guard hasLoadedItem else { return }
         if isPlaying { pause() } else { player.play() }
     }
 
@@ -65,12 +123,14 @@ final class AudioPlayerState {
     }
 
     func seek(to seconds: TimeInterval) {
+        guard hasLoadedItem else { return }
         player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
     }
 
     /// 精确定位到指定秒并立即播放（点击转写时间行时调用）。
     /// 容差为零保证从片段起始处播放，本地音频的精确 seek 开销可忽略
     func seekAndPlay(to seconds: TimeInterval) {
+        guard hasLoadedItem else { return }
         // 用户手动跳到别处，之前设定的试听区间不应再约束播放
         playRangeEnd = nil
         player.seek(
@@ -85,6 +145,7 @@ final class AudioPlayerState {
     /// 播到 end 自动暂停，避免一路播到会议结束。
     /// 边界检测挂在 0.5s 周期观察者上，最多多播 0.5s（用于辨人足够）
     func playRange(from start: TimeInterval, to end: TimeInterval) {
+        guard hasLoadedItem else { return }
         playRangeEnd = end
         player.seek(
             to: CMTime(seconds: start, preferredTimescale: 600),
@@ -123,7 +184,7 @@ struct RecordingDetailView: View {
     @State private var captureReportExpanded = false
     @State private var selectedTab: DetailTab = .transcript
     @State private var selectedLLMConfig: LLMConfig?
-    @State private var playerState: AudioPlayerState?
+    @State private var playerState = AudioPlayerState()
     /// 音频原件是否存在：`fileExists` 曾在 body 内每次求值都做同步 stat，
     /// 而播放进度每 0.5s 触发一次 body 重算；改为切换录音时算一次并缓存
     @State private var audioFileExistsCache = false
@@ -244,8 +305,8 @@ struct RecordingDetailView: View {
             settingsVM.setActiveLLMConfig(config)
         }
         .onDisappear {
-            // 仅在 View 被销毁时暂停，不销毁 playerState（保留播放位置）
-            playerState?.pause()
+            // 视图离开时显式卸载当前条目并移除观察者，避免 AVPlayer 带着活跃 AVPlayerItem 析构
+            playerState.invalidate()
         }
     }
 
@@ -331,17 +392,16 @@ struct RecordingDetailView: View {
             Logger(subsystem: "app.memozia", category: "CaptureReport")
                 .error("读取采集详情失败：\(error.localizedDescription, privacy: .private)")
         }
-        // 切换录音时直接替换播放器，避免播放栏闪烁
-        playerState?.invalidate()
+        // 切换录音时复用同一个 AVPlayer，仅替换当前 AVPlayerItem，避免频繁创建/销毁播放器
         waveform = nil
         waveformAnalysisFinished = false
         let url = recording.fileURL
         let exists = FileManager.default.fileExists(atPath: url.path)
         audioFileExistsCache = exists
         if exists {
-            playerState = AudioPlayerState(player: AVPlayer(url: url))
+            playerState.load(url: url)
         } else {
-            playerState = nil
+            playerState.unload()
         }
         if selectedLLMConfig == nil {
             selectedLLMConfig = settingsVM.getActiveLLMConfig(from: llmConfigs)
@@ -354,8 +414,8 @@ struct RecordingDetailView: View {
         guard let request = SourceNavigation.shared.request, request.recordingID == recording.id else { return }
         selectedTab = .transcript
         // Preserve the request until this recording's player has been prepared.
-        guard playerState != nil || !FileManager.default.fileExists(atPath: recording.fileURL.path) else { return }
-        playerState?.seekAndPlay(to: request.seconds)
+        guard playerState.hasLoadedItem || !FileManager.default.fileExists(atPath: recording.fileURL.path) else { return }
+        playerState.seekAndPlay(to: request.seconds)
         SourceNavigation.shared.request = nil
     }
 
@@ -389,7 +449,7 @@ struct RecordingDetailView: View {
     /// 进入「画面」页签时暂停播放（抽帧与画面要点会占用 GPU/磁盘，且用户此时在看画面）
     private func handleTabChange(_ tab: DetailTab) {
         if tab == .visual {
-            playerState?.pause()
+            playerState.pause()
         }
     }
 
@@ -442,12 +502,12 @@ struct RecordingDetailView: View {
             onMarkVoiceprint: voiceprintHandler,
             transcriptVersion: viewModel.transcriptVersion,
             onSeek: { seconds in
-                // 录音文件已删除时 playerState 为 nil，静默忽略点击
-                playerState?.seekAndPlay(to: seconds)
+                // 录音文件已删除时未加载条目，静默忽略点击
+                playerState.seekAndPlay(to: seconds)
             },
             onPlayRange: { start, end in
                 // 声纹标记弹窗的「试听」：从片段起点播放，播到片段结束自动暂停
-                playerState?.playRange(from: start, to: end)
+                playerState.playRange(from: start, to: end)
             }
         )
     }
@@ -466,7 +526,7 @@ struct RecordingDetailView: View {
             guard let seconds = SourceNavigation.seconds(from: url),
                   recording.segments.contains(where: { abs($0.startTime - seconds) < 0.01 }) else { return .discarded }
             selectedTab = .transcript
-            playerState?.seekAndPlay(to: seconds)
+            playerState.seekAndPlay(to: seconds)
             return .handled
         })
     }
@@ -514,18 +574,18 @@ struct RecordingDetailView: View {
                 }
             }
 
-            if fileExists, let state = playerState {
+            if fileExists, playerState.hasLoadedItem {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) {
-                        PlaybackControls(state: state)
+                        PlaybackControls(state: playerState)
                         oneClickButton.fixedSize()
                     }
                     VStack(alignment: .trailing, spacing: 6) {
-                        PlaybackControls(state: state)
+                        PlaybackControls(state: playerState)
                         oneClickButton
                     }
                 }
-                WaveformStrip(state: state, waveform: waveform, isLoading: !waveformAnalysisFinished)
+                WaveformStrip(state: playerState, waveform: waveform, isLoading: !waveformAnalysisFinished)
             } else if !fileExists {
                 Label("录音文件已删除", systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)

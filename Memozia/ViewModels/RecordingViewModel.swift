@@ -2637,6 +2637,9 @@ final class RecordingViewModel: EntryTodoEditing {
             var shouldRemoveStaging = true
             defer { if shouldRemoveStaging { RecordingMergeService.removeStaging(prepared.stagingURL) } }
             try Task.checkCancellation()
+            // 替换目录或删除源音频前先同步卸载持有对应文件的播放器句柄，避免底层文件变更后预读异常。
+            let mutatedURLs = snapshots.map { $0.folderName.isEmpty ? $0.audioURL : $0.folderURL } + [destination]
+            MediaPlaybackCoordinator.releasePlayers(for: mutatedURLs)
             try RecordingMergeService.swap(prepared)
             preserveDestination = true
             do {
@@ -2746,6 +2749,9 @@ final class RecordingViewModel: EntryTodoEditing {
 
         // P3-9: 先删除磁盘文件——若失败则保留数据库记录，防止下次 syncFromDisk 数据复活
         if deleteFile {
+            // 删除磁盘文件前先同步卸载持有该条目文件的播放器，避免 CoreMedia 预读已删除文件。
+            let targetURL = recording.folderName.isEmpty ? recording.fileURL : recording.folderURL
+            MediaPlaybackCoordinator.releasePlayers(for: [targetURL])
             if !recording.folderName.isEmpty {
                 let folderURL = recording.folderURL
                 if FileManager.default.fileExists(atPath: folderURL.path) {
