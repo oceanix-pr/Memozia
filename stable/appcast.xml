@@ -3,35 +3,41 @@
     <channel>
         <title>Memozia</title>
         <item>
-            <title>9.9.3</title>
-            <pubDate>Thu, 03 Dec 2026 23:47:48 +0800</pubDate>
-            <sparkle:version>173</sparkle:version>
-            <sparkle:shortVersionString>9.9.3</sparkle:shortVersionString>
+            <title>9.9.4</title>
+            <pubDate>Wed, 09 Dec 2026 21:50:17 +0800</pubDate>
+            <sparkle:version>174</sparkle:version>
+            <sparkle:shortVersionString>9.9.4</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.3 (173)
+            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.4 (174)
 
-- Use **Settings → Speech-to-Text → Language Settings** to choose transcription language, Chinese script, and summary language. Standard and Pro share these settings. The duplicate controls in recording, video, note, and one-click views have been removed. New jobs use global choices; queued jobs keep their saved snapshot.
-- Fixed sidebar rows retaining old text and icons after new entries were added. Search, selection, and month expansion remain outside the refreshed native list.
-- Restored the complete application icon, including its margins, folded corner, and shadow. Finder, Dock, the start view, and About use the same icon. Image metadata has been removed without changing pixels.
-- Replaced a personal directory path in an upstream test fixture with a neutral sample path; production model and parser code is unchanged.
+- Reuse the audio and video players when switching entries, cancel outdated duration loads, and detach playback items when leaving a detail view.
+- Release matching playback items before cleaning original media, deleting a recording, or swapping recording folders during a merge. Playback for unrelated entries remains available.
+- Keep raw CI generation, dependency, build, and test logs on the runner to avoid exposing build-machine paths.
+- Refresh the project homepage materials and demonstration speaker roles for the current macOS interface.
 
 This Apple Silicon preview requires macOS 15 or later. It uses ad hoc signing and Hardened Runtime. Apple has not notarized this build. Sparkle verifies the ZIP with Ed25519. In Memozia 9.7.0 or later, choose **Check for Updates**. For a first installation, unzip the download and copy `Memozia.app` to Applications.
 
-Validation covered 609 passing unit tests with 16 environment-gated skips, five isolated storage-boundary tests, five update-feed script tests, and an isolated launch smoke test. The arm64 Release build and embedded-framework verification passed. Interactive Language Settings automation could not complete in the available GUI session; shared-language persistence, mode resolution, and queued snapshots are covered by unit tests. Live recording, installed-model inference, and an in-place upgrade retaining system permissions remain outside the end-to-end checks.
-
 ## 中文
 
-- 转写语言、中文字形和纪要语言统一在「设置 → 语音转写 → 语言设置」调整，普通与专业模式共用。录音、视频、笔记详情及一键处理预览不再重复提供语言选项。新任务使用全局设置，已入队任务保留原有快照。
-- 修复新增条目后侧栏残留旧文字和图标的叠影。列表刷新时，搜索、选中项及月份折叠状态由外层保留。
-- 恢复完整应用图标及其留白、折角和阴影，Finder、Dock、主界面与关于页统一使用同一图标。图片附加信息已清除，像素保持不变。
-- 上游测试样例中的一处个人目录路径已替换为中性路径；生产模型与解析器代码保持不变。
+- 切换条目时复用音视频播放器，取消过期的时长读取任务，并在离开详情页时卸载播放条目。
+- 清理媒体原件、删除录音或合并时替换录音文件夹前，释放对应的播放条目；其他条目的播放保持可用。
+- 工程生成、依赖准备、构建和测试的原始 CI 日志仅保留在运行机，避免公开构建机器路径。
+- 根据当前 macOS 界面更新项目主页素材与演示说话人角色。
 
 本版为 Apple Silicon 未公证预览版，要求 macOS 15 或更高版本，使用临时签名并启用 Hardened Runtime。Sparkle 通过 Ed25519 验证更新包。9.7.0 及以上版本可在应用内检查更新。首次安装请解压 ZIP，将 `Memozia.app` 拷贝到「应用程序」。
 
-本次 609 项单元测试通过，16 项按环境条件跳过；另有 5 项独立存储边界测试、5 项更新源脚本测试和隔离启动冒烟测试通过。arm64 Release 构建及嵌入框架校验通过。语言设置的交互自动化未能在当前 GUI 会话中完成；全局语言保存、模式解析及队列快照已由单元测试覆盖。本次端到端检查仍不覆盖真实录音、已安装模型推理，以及保留系统权限的原地升级。
+## Validation / 验证
+
+612 unit tests passed; 16 environment-gated tests were skipped. Five isolated storage-boundary tests, five update-feed script tests, and the isolated UI launch smoke test passed. The arm64 Release build and embedded-framework checks passed. Localization checks reported no errors and no untranslated source-only strings; stale-key warnings remain.
+
+Playback-item reuse and release before media cleanup or deletion are covered by regression tests. Live recording, installed-model inference, and an in-place Sparkle upgrade retaining system permissions were not tested end to end.
+
+612 项单元测试通过，16 项按环境条件跳过。另有 5 项独立存储边界测试、5 项更新源脚本测试和隔离界面启动冒烟通过。arm64 Release 构建及嵌入框架校验通过。本地化检查没有错误和仅源语言待翻译条目，仍保留过期词条告警。
+
+回归测试覆盖播放器复用，以及清理媒体和删除条目前释放播放条目。本次端到端检查不覆盖真实录音、已安装模型推理，以及保留系统权限的原地 Sparkle 升级。
 ]]></description>
-            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.3/Memozia-v9.9.3-173-arm64.zip" length="38554453" type="application/octet-stream" sparkle:edSignature="rFQGej5W/5I6hI6iEGXTa3WHwAtjzdXL6PyoZoEXrm7u6BHWiltjJQufTr1f1S1VyrDYDu6meqhCZgCin9bLDg=="/>
+            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.4/Memozia-v9.9.4-174-arm64.zip" length="35762201" type="application/octet-stream" sparkle:edSignature="D58XkEir+FKxIIpr7/N7NDybf5caPmDLo4EmDLU7vIOVRhPBLAldpo0W3sRrCDRzhLKBT5Sk7UbfOA0r1RfBAw=="/>
         </item>
     </channel>
 </rss>
