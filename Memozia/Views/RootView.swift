@@ -1811,6 +1811,7 @@ struct RootView: View {
 
     private var recordingStatusBadge: some View {
         HStack(spacing: 8) {
+            Divider()
             Image(systemName: "record.circle.fill")
                 .foregroundStyle(.red)
                 .accessibilityLabel("录音中")
