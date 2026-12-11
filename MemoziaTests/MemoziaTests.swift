@@ -1029,7 +1029,7 @@ struct MicCaptureFormatTests {
 
         let captured = CapturedSegments(micURLs: [first, second], sysURLs: [],
                                         finalURL: output, micFormatChanged: true)
-        let merged = await MeetingRecorderService.shared.mergeCapturedSegments(captured)
+        let merged = await MeetingRecorderService.shared.mergeCapturedSegments(captured).url
         #expect(merged == output)
         let file = try AVAudioFile(forReading: output)
         #expect(Double(file.length) / file.fileFormat.sampleRate > 0.15)

@@ -15,6 +15,7 @@ final class RecordingViewModel: EntryTodoEditing {
         didSet {
             // 切换选中录音时清空撤销栈，避免撤销操作作用到另一条录音的片段
             if selectedRecording?.id != oldValue?.id {
+                recordingSelectionRevision += 1
                 todoEditor.select(selectedRecording.flatMap { TodoLocation($0) })
                 editUndoStack.removeAll()
                 // 切换条目时按新条目恢复「进行中态 + 流式内容」：后台正在跑的另一条目
@@ -178,7 +179,7 @@ final class RecordingViewModel: EntryTodoEditing {
     func reportTodoError(_ message: String) { showErrorMessage(message) }
 
     /// F-3: 录音停止后音频合并进行中（用于 UI 反馈合并进度）
-    var isMergingAudio = false
+    var isMergingAudio: Bool { meetingRecorder.isMerging }
 
     // MARK: - 停录收尾进度（转发 MeetingRecorderService 的可观察状态）
     //
@@ -197,10 +198,14 @@ final class RecordingViewModel: EntryTodoEditing {
     /// 请求取消回声消除阶段（取消后回退原始音轨，不影响录音入库）
     func cancelEchoReduction() { meetingRecorder.requestCancelEchoReduction() }
 
-    /// 停止流程重入保护：磁盘临界止损回调与用户点击可能在同一次停止尚未结束时
-    /// 再次触发 stopMeetingRecording。第二次调用的 defer 会清空 onRecordingWarning /
-    /// onRequestStopForDiskPressure 等回调，而第一路的合并仍在进行，导致告警与止损被吞
+    /// 只锁住停止采集的短阶段，后台混音和保存不占用新录音入口。
     private var isStoppingRecording = false
+    private var recordingGeneration = 0
+    private var recordingSelectionRevision = 0
+    private let finalizeAudio: @MainActor (RecordingFinalizationSession) async -> URL?
+    #if os(macOS)
+    private var isStartingScreenRecording = false
+    #endif
 
     /// 当前采集问题常驻横幅；恢复与保存结果使用非模态一次性反馈。
     var liveRecordingWarning: String?
@@ -2085,8 +2090,12 @@ final class RecordingViewModel: EntryTodoEditing {
     /// 直接暴露给 View 观察，避免 computed property 不追踪 @Observable 依赖
     let meetingRecorder: MeetingRecorderService
 
-    init(meetingRecorder: MeetingRecorderService = .shared) {
+    init(
+        meetingRecorder: MeetingRecorderService = .shared,
+        finalizeAudio: @escaping @MainActor (RecordingFinalizationSession) async -> URL? = { await $0.merge() }
+    ) {
         self.meetingRecorder = meetingRecorder
+        self.finalizeAudio = finalizeAudio
     }
 
     /// B-6: 启动时重置上次崩溃遗留的 .processing 状态
@@ -2142,12 +2151,18 @@ final class RecordingViewModel: EntryTodoEditing {
     /// 是否正在录音（绑定 UI，从 meetingRecorder 直接读取以保证 @Observable 依赖追踪）
     var isMeetingRecording: Bool { meetingRecorder.isRecording }
     /// 权限准备、设备协商和首包等待均属于启动中，所有录音入口共用这一状态。
-    var isMeetingRecordingStarting: Bool { meetingRecorder.isStarting }
+    var isMeetingRecordingStarting: Bool {
+        #if os(macOS)
+        meetingRecorder.isStarting || isStartingScreenRecording
+        #else
+        meetingRecorder.isStarting
+        #endif
+    }
 
     #if os(macOS)
     // MARK: - 录屏状态（音频复用 meetingRecorder 现有双轨分片管线，另挂视频轨）
 
-    private let screenVideoRecorder = ScreenVideoRecorder()
+    private var screenVideoRecorder: ScreenVideoRecorder?
     /// 本次录屏的视频目标路径（停止时消费；非 nil 即正在录屏）
     private var screenVideoFinalURL: URL?
     var isScreenRecording: Bool { screenVideoFinalURL != nil }
@@ -2198,18 +2213,15 @@ final class RecordingViewModel: EntryTodoEditing {
 
     private func startRecordingCore(config: RecordingConfig, context: ModelContext) {
         guard !isMeetingRecordingStarting, !isMeetingRecording else { return }
-        // 合并进行中禁止开始新录音：消除同秒 stop→start 竞态
-        //（上一条录音的合并还在写文件夹时就开启新会话，20260910 事故的放大器）
-        guard !isMergingAudio else {
-            showErrorMessage(String(localized: "上一条录音正在合并，请稍候再开始新录音。"))
-            return
-        }
+        guard !isStoppingRecording else { return }
+        recordingGeneration += 1
         Task { [weak self] in
             guard let self else { return }
             // 多个入口可能在同一轮主线程事件中排入 Task；真正执行时再复查一次。
-            guard !isMeetingRecordingStarting, !isMeetingRecording else { return }
+            guard !isMeetingRecordingStarting, !isMeetingRecording, !isStoppingRecording else { return }
             do {
                 _ = try await meetingRecorder.startRecording(config: config)
+                guard meetingRecorder.isRecording, meetingRecorder.recordingSessionID != nil else { return }
                 activeRecordingSource = config.source
                 attachMeetingRecorderHooks(config: config, context: context)
             } catch {
@@ -2232,22 +2244,24 @@ final class RecordingViewModel: EntryTodoEditing {
         quality: ScreenRecordingQuality
     ) {
         guard !isMeetingRecordingStarting, !isMeetingRecording else { return }
-        guard !isMergingAudio else {
-            showErrorMessage(String(localized: "上一条录音正在合并，请稍候再开始新录音。"))
-            return
-        }
+        guard !isStoppingRecording else { return }
+        recordingGeneration += 1
+        isStartingScreenRecording = true
         Task { [weak self] in
             guard let self else { return }
-            guard !isMeetingRecordingStarting, !isMeetingRecording else { return }
+            defer { isStartingScreenRecording = false }
+            guard !meetingRecorder.isStarting, !isMeetingRecording, !isStoppingRecording else { return }
+            let videoRecorder = ScreenVideoRecorder()
             do {
                 let finalAudioURL = try await meetingRecorder.startRecording(config: config)
+                guard let captureID = meetingRecorder.recordingSessionID, meetingRecorder.isRecording else { return }
                 let folderDir = finalAudioURL.deletingLastPathComponent()
                 let base = finalAudioURL.deletingPathExtension().lastPathComponent
                 let videoURL = folderDir.appendingPathComponent(
                     AudioConverter.retainedVideoName(base: base, ext: "mp4")
                 )
                 do {
-                    try await screenVideoRecorder.start(
+                    try await videoRecorder.start(
                         to: videoURL,
                         target: target,
                         quality: quality,
@@ -2259,12 +2273,18 @@ final class RecordingViewModel: EntryTodoEditing {
                     showErrorMessage(String(format: String(localized: "录屏启动失败：%@，未开始录音。"), UserFacingError.summary(for: error)))
                     return
                 }
+                guard meetingRecorder.recordingSessionID == captureID, meetingRecorder.isRecording else {
+                    // 退出/紧急停止可能发生在视频启动的 await 期间；迟到视频不能重新接管会话。
+                    _ = await videoRecorder.stop()
+                    return
+                }
+                screenVideoRecorder = videoRecorder
                 screenVideoFinalURL = videoURL
                 // 视频轨已启动：标记本次会话为录屏，菜单栏据此显示「录屏中/停止录制」
                 meetingRecorder.isScreenRecording = true
                 activeRecordingSource = config.source
                 attachMeetingRecorderHooks(config: config, context: context)
-                attachScreenRecorderHooks(context: context, source: config.source)
+                attachScreenRecorderHooks(recorder: videoRecorder, context: context, source: config.source)
             } catch {
                 showErrorMessage(String(format: String(localized: "录屏启动失败：%@"), UserFacingError.summary(for: error)))
             }
@@ -2275,13 +2295,14 @@ final class RecordingViewModel: EntryTodoEditing {
     /// 录音过程中的重要告警实时上抛（磁盘不足/系统音频中断/唤醒恢复等），
     /// 当前问题用常驻横幅，恢复用短暂反馈；保存失败才进入错误对话框。
     private func attachMeetingRecorderHooks(config: RecordingConfig, context: ModelContext) {
+        guard let session = meetingRecorder.recordingSessionID else { return }
         meetingRecorder.onRecordingWarning = { [weak self] message in
-            guard let self else { return }
+            guard let self, meetingRecorder.recordingSessionID == session else { return }
             liveRecordingWarning = message
             // 实时采集问题不阻塞用户操作；实际无法保存由停录结果明确报错。
         }
         meetingRecorder.onRecordingStatus = { [weak self] message in
-            guard let self else { return }
+            guard let self, meetingRecorder.recordingSessionID == session else { return }
             if meetingRecorder.hasOngoingCaptureIssue {
                 liveRecordingWarning = message
             } else {
@@ -2301,8 +2322,9 @@ final class RecordingViewModel: EntryTodoEditing {
         // 不能让服务自己 stop：那样只有磁盘文件、没有数据库条目，
         // 用户会当作“录音丢了”（只能等下次扫描补录）
         meetingRecorder.onRequestStopForDiskPressure = { [weak self] in
-            guard let self, self.meetingRecorder.isRecording else { return }
+            guard let self, self.meetingRecorder.recordingSessionID == session else { return }
             Task {
+                guard self.meetingRecorder.recordingSessionID == session else { return }
                 await self.stopMeetingRecording(context: context, source: config.source)
             }
         }
@@ -2311,17 +2333,20 @@ final class RecordingViewModel: EntryTodoEditing {
     #if os(macOS)
     /// 视频轨钩子：空间不足走统一停止流程（音视一起收尾）；采集中断只提示，
     /// 录音继续（视频保留到中断时刻，碎片化 MP4 可直接回放）
-    private func attachScreenRecorderHooks(context: ModelContext, source: RecordingSource) {
-        screenVideoRecorder.onDiskCritical = { [weak self] in
-            guard let self, self.meetingRecorder.isRecording else { return }
+    private func attachScreenRecorderHooks(recorder: ScreenVideoRecorder, context: ModelContext, source: RecordingSource) {
+        guard let session = meetingRecorder.recordingSessionID else { return }
+        recorder.onDiskCritical = { [weak self] in
+            guard let self, self.meetingRecorder.recordingSessionID == session else { return }
             Task {
+                guard self.meetingRecorder.recordingSessionID == session else { return }
                 await self.stopMeetingRecording(context: context, source: source)
             }
         }
-        screenVideoRecorder.onInterrupted = { [weak self] message in
-            // 视频轨已中断、音频继续：本次会话不再是录屏，菜单栏回退为「录音中」
-            self?.meetingRecorder.isScreenRecording = false
-            self?.liveRecordingWarning = message
+        recorder.onInterrupted = { [weak self] message in
+            guard let self, self.meetingRecorder.recordingSessionID == session else { return }
+            // 只更新安装此回调的录屏会话。
+            self.meetingRecorder.isScreenRecording = false
+            self.liveRecordingWarning = message
         }
     }
     #endif
@@ -2331,104 +2356,76 @@ final class RecordingViewModel: EntryTodoEditing {
     ///   - context: SwiftData 上下文
     ///   - source: 录音来源（用于命名和记录）
     func stopMeetingRecording(context: ModelContext, source: RecordingSource) async {
-        // 重入保护：停止流程进行中再次触发（用户点击 + 磁盘临界止损）时直接返回，
-        // 避免第二次调用的 defer 提前清空第一路仍在使用的实时告警/止损回调
-        guard !isStoppingRecording else { return }
+        guard !isStoppingRecording, !isMeetingRecordingStarting, meetingRecorder.isRecording else { return }
         isStoppingRecording = true
         recordingFeedback = nil
-        var processingIssues: [RecordingCaptureReport.Issue] = []
-        // 停录后的异常统一进入最终摘要；合并错误不能同时走实时弹窗再重复提示。
+        // 当前采集尚未释放，先解绑本次回调；后台收尾结束后不再清理这些共享入口。
         meetingRecorder.onRecordingWarning = nil
         meetingRecorder.onRecordingStatus = nil
-        // F-3: 录音合并进行中标志，便于 UI 反馈合并进度
-        isMergingAudio = true
-        defer {
-            isStoppingRecording = false
-            isMergingAudio = false
-            // 合并已结束（无论成败）：解除实时告警接管并清理横幅
-            meetingRecorder.onRecordingWarning = nil
-            meetingRecorder.onRecordingStatus = nil
-            meetingRecorder.onRequestStopForDiskPressure = nil
-            liveRecordingWarning = nil
-            activeRecordingSource = nil
+        meetingRecorder.onRequestStopForDiskPressure = nil
+
+        #if os(macOS)
+        // 每次录屏使用独立 recorder，旧 writer 的异步收尾不能重置新会话。
+        let stoppedVideoRecorder = screenVideoRecorder
+        let screenVideoTargetName = screenVideoFinalURL?.lastPathComponent
+        screenVideoRecorder = nil
+        screenVideoFinalURL = nil
+        stoppedVideoRecorder?.onDiskCritical = nil
+        stoppedVideoRecorder?.onInterrupted = nil
+        let videoFinalizeTask: Task<URL?, Never>? = screenVideoTargetName != nil
+            ? Task { await stoppedVideoRecorder?.stop() } : nil
+        if videoFinalizeTask == nil { stoppedVideoRecorder?.stopCaptureOnly() }
+        #endif
+
+        let captured = await meetingRecorder.stopCapturing()
+        liveRecordingWarning = nil
+        activeRecordingSource = nil
+        isStoppingRecording = false
+        guard let captured else { return }
+        let session = meetingRecorder.beginFinalization(captured)
+
+        await finishStoppedRecording(session, context: context) { mergedAudioURL in
             #if os(macOS)
-            screenVideoRecorder.onDiskCritical = nil
-            screenVideoRecorder.onInterrupted = nil
+            guard let screenVideoTargetName, let videoFinalizeTask else { return (nil, false) }
+            guard let finalized = await videoFinalizeTask.value,
+                  await ScreenVideoRecorder.hasPlayableVideoTrack(finalized) else { return (nil, true) }
+            var degraded = stoppedVideoRecorder?.lastError != nil
+            if let mergedAudioURL {
+                do { _ = try await AudioConverter.embedAudio(into: finalized, from: mergedAudioURL) }
+                catch {
+                    degraded = true
+                    FileSyncService.logWarning("停录后视频混流失败：\(UserFacingError.technicalDetail(for: error))")
+                }
+            }
+            return (screenVideoTargetName, degraded)
+            #else
+            return (nil, false)
             #endif
         }
+    }
 
-        // 先停音频并合并（m4a 是录屏 mp4 的最终声源：麦克风+系统声完整混音，混流需先行就绪）
-        //
-        // 但停止顺序被拆开：用户点击停止后，**两路采集立即停下**，合并/混流随后异步完成。
-        // 旧写法先 `await stopRecording()`（内部含分片合并）再停视频，合并越慢视频录得越多，
-        // 仍继续编码写盘；磁盘临界止损时更不利。
-
-        // 录屏视频文件名（iOS 无录屏能力，恒为 nil）
-        var screenVideoFileName: String?
-
-        #if os(macOS)
-        let screenVideoTargetName = screenVideoFinalURL?.lastPathComponent
-        screenVideoFinalURL = nil
-        // 视频轨：有本次目标路径则**并行收尾**（stop() 内部先 stopCapture 停采集、再 finishWriting
-        // 封装容器），与下方音频采集停止同时开始；无目标但仍在采集（异常恢复路径兼容）只停采集
-        let videoFinalizeTask: Task<URL?, Never>? = screenVideoTargetName != nil
-            ? Task { await self.screenVideoRecorder.stop() }
-            : nil
-        if videoFinalizeTask == nil {
-            screenVideoRecorder.stopCaptureOnly()
-        }
-        #endif
-
-        // 立即停止音频采集（不等待合并）
-        let captured = await meetingRecorder.stopCapturing()
-
-        // 异步完成音频合并（视频轨收尾已在并行进行，不再串行等待其结束）
-        let mergedAudioURL: URL?
-        if let captured {
-            mergedAudioURL = await meetingRecorder.mergeCapturedSegments(captured)
-        } else {
-            mergedAudioURL = nil
-        }
-
-        #if os(macOS)
-        if let screenVideoTargetName, let videoFinalizeTask {
-            if let finalized = await videoFinalizeTask.value,
-               await ScreenVideoRecorder.hasPlayableVideoTrack(finalized) {
-                // 目标路径即入队时的 videoURL（stop 回传同一 URL），文件名按原始约定记录
-                screenVideoFileName = screenVideoTargetName
-                // 混流：把含麦克风的完整混音嵌入 mp4 作为唯一音轨（passthrough 不转码）；
-                // 失败保留原文件（可能仅有系统声轨/无声），不影响条目与音频入库
-                if let mergedAudioURL {
-                    do {
-                        _ = try await AudioConverter.embedAudio(into: finalized, from: mergedAudioURL)
-                    } catch {
-                        processingIssues.append(.videoDegraded)
-                        FileSyncService.logWarning("停录后视频混流失败：\(UserFacingError.technicalDetail(for: error))")
-                    }
-                }
-            } else {
-                processingIssues.append(.videoDegraded)
-            }
-        }
-        #endif
-
-        var report = meetingRecorder.recordingCaptureReport
-        report.issues.append(contentsOf: processingIssues)
-        #if os(macOS)
-        if screenVideoRecorder.lastError != nil {
-            if !report.issues.contains(.videoDegraded) { report.issues.append(.videoDegraded) }
-            screenVideoRecorder.lastError = nil
-        }
-        #endif
+    /// 后台收尾只消费自己的快照、导出状态及视频结果，不再访问当前录音的可变状态。
+    func finishStoppedRecording(
+        _ session: RecordingFinalizationSession,
+        context: ModelContext,
+        finalizeVideo: @MainActor (URL?) async -> (fileName: String?, degraded: Bool) = { _ in (nil, false) }
+    ) async {
+        let captured = session.captured
+        let generation = recordingGeneration
+        let selectionRevision = recordingSelectionRevision
+        defer { meetingRecorder.finishFinalization(session) }
+        let mergedAudioURL = await finalizeAudio(session)
+        let video = await finalizeVideo(mergedAudioURL)
+        var report = session.recordingCaptureReport
+        if video.degraded { report.issues.append(.videoDegraded) }
         guard let url = mergedAudioURL else {
             // 不能让历史「已恢复」提醒掩盖本次没有可播放产物的真正失败。
-            if let folder = captured?.finalURL.deletingLastPathComponent() {
-                do { try RecordingCaptureReportStore.save(report, in: folder) }
-                catch { PersistenceReporting.reportSaveFailure(error, scene: "停录失败时保存采集详情") }
-            }
+            let folder = session.folderURL
+            do { try RecordingCaptureReportStore.save(report, in: folder) }
+            catch { PersistenceReporting.reportSaveFailure(error, scene: "停录失败时保存采集详情") }
             let message = String(localized: "录音保存失败，未能生成可播放文件。已有分片已保留，请检查录音文件夹。")
-            showErrorMessage([message, meetingRecorder.lastError].compactMap { $0 }.joined(separator: "\n"),
-                             folder: captured?.finalURL.deletingLastPathComponent())
+            showErrorMessage([message, session.lastError].compactMap { $0 }.joined(separator: "\n"),
+                             folder: session.folderURL)
             return
         }
 
@@ -2449,11 +2446,11 @@ final class RecordingViewModel: EntryTodoEditing {
         // 从 URL 提取文件夹名（父目录名）
         let folderName = url.deletingLastPathComponent().lastPathComponent
         #if os(macOS)
-        let displayName = screenVideoFileName != nil
-            ? String(format: String(localized: "录屏 %@"), Date().formatted(date: .abbreviated, time: .shortened))
-            : String(format: String(localized: "会议录音 %@"), Date().formatted(date: .abbreviated, time: .shortened))
+        let displayName = video.fileName != nil
+            ? String(format: String(localized: "录屏 %@"), captured.startedAt.formatted(date: .abbreviated, time: .shortened))
+            : String(format: String(localized: "会议录音 %@"), captured.startedAt.formatted(date: .abbreviated, time: .shortened))
         #else
-        let displayName = String(format: String(localized: "会议录音 %@"), Date().formatted(date: .abbreviated, time: .shortened))
+        let displayName = String(format: String(localized: "会议录音 %@"), captured.startedAt.formatted(date: .abbreviated, time: .shortened))
         #endif
 
         let recording = AudioRecording(
@@ -2461,18 +2458,21 @@ final class RecordingViewModel: EntryTodoEditing {
             fileExtension: "m4a",
             duration: duration,
             storedFileName: storedFileName,
-            recordingSource: source,
+            recordingSource: captured.source,
             folderName: folderName,
-            videoFileName: screenVideoFileName
+            videoFileName: video.fileName
         )
 
-        await finishRecordingSave(recording: recording, report: report, context: context)
-        meetingRecorder.lastError = nil
+        recording.createdAt = captured.startedAt
+        await finishRecordingSave(recording: recording, report: report, context: context) {
+            self.recordingGeneration == generation && self.recordingSelectionRevision == selectionRevision
+        }
     }
 
     /// 文件系统先落盘，数据库随后更新；任何关键保存失败都不发布「已保存」反馈。
     func finishRecordingSave(
-        recording: AudioRecording, report: RecordingCaptureReport, context: ModelContext
+        recording: AudioRecording, report: RecordingCaptureReport, context: ModelContext,
+        shouldSelect: @MainActor () -> Bool = { true }
     ) async {
         recordingFeedback = nil
         guard !rejectWriteIfReadOnly(.createEntry) else { return }
@@ -2487,14 +2487,20 @@ final class RecordingViewModel: EntryTodoEditing {
             PersistenceReporting.reportSaveFailure(error, scene: "保存录音采集详情")
         }
         let metadataSaved = recording.saveMetaToFolder()
-        context.insert(recording)
+        // 每条录音独占保存上下文，短退避时其他录音的插入和失败不会混进同一次保存。
+        let saveContext = ModelContext(context.container)
+        saveContext.autosaveEnabled = false
+        saveContext.insert(recording)
         var databaseSaved = true
-        do { try await saveContextWithRetry(context) }
+        do { try await saveContextWithRetry(saveContext) }
         catch {
             databaseSaved = false
             showErrorMessage(String(localized: "录音记录保存到数据库失败：\(UserFacingError.summary(for: error))\n录音文件已保存在磁盘上，请重启应用后检查是否自动恢复。"), folder: recording.folderURL)
         }
-        selectedRecording = recording
+        if databaseSaved, shouldSelect() {
+            // 后续编辑沿用界面的上下文；后台上下文只负责这一次保存。
+            selectedRecording = context.model(for: recording.persistentModelID) as? AudioRecording
+        }
         guard reportSaved, metadataSaved, databaseSaved else { return }
         let saved = String(localized: "录音已保存。")
         recordingFeedback = RecordingFeedback(

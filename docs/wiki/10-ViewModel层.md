@@ -67,7 +67,7 @@ extractTodos：summary → [PII scrub] → TodoExtractionService.extract
 | `meetingRecorder` | 直接暴露服务实例供 View 观察 |
 | `isMeetingRecording` / `isMeetingRecordingStarting` / `recordingElapsed` / `isRecordingMuted` / `recordingMuteSource` | UI 绑定计算属性（转发服务状态）；启动中显示等待状态并禁用重复入口 |
 | `startMeetingRecording(config:context:)` | 排队前及 Task 执行时复查启动/录音状态，重复请求直接忽略；真实启动失败弹窗 |
-| `stopMeetingRecording(context:source:)` | `isMergingAudio` + `mergePhase` 标志（转发 `MeetingRecorderService`，界面按「检查分片 → 回声消除 → 混音导出 → 保存」显示进度；仅回声消除阶段经 `cancelEchoReduction()` 提供取消）→ stopRecording → lastError 提示（合并降级/系统音频停止）→ `AudioConverter.getDuration` → 创建 `AudioRecording` + `saveContextWithRetry`（短退避重试，应对长录音合并后瞬时 fd 耗尽）→ `saveMetaToFolder` → 选中展示 |
+| `stopMeetingRecording(context:source:)` | 只在停止采集阶段互斥；解绑旧回调后把快照和独立视频 recorder 交给 `finishStoppedRecording`，随即允许新录音。各收尾会话独占混音、报告、错误和保存上下文；`isMergingAudio` 汇总所有未保存完的会话，进度与取消对应最早未完成会话。完成时不清理新录音的声源/回调；新录音已开始或用户切换选择后，旧结果不自动切换详情 |
 
 ### 1.6 数据管理域
 

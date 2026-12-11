@@ -237,6 +237,36 @@ struct AppExperienceTests {
         #expect(!MicrophoneStartMutePreference.isEnabled(in: defaults))
     }
 
+    @Test("系统静音循环不解除手动静音或开录静音", arguments: [false, true])
+    func systemMuteCyclePreservesLocalMute(startMuted: Bool) {
+        var state = MicrophoneMuteState(locallyMuted: startMuted)
+        if !startMuted {
+            #expect(state.set(true, from: .local) == true)
+        }
+        #expect(state.set(true, from: .system) == nil)
+        #expect(state.source == .system)
+        #expect(state.set(false, from: .system) == nil)
+        #expect(state.isMuted)
+        #expect(state.source == .local)
+        #expect(state.set(false, from: .local) == false)
+        #expect(!state.isMuted)
+    }
+
+    @Test("外部静音只解除自己的状态，重复事件不触发采集切换")
+    func externalMuteSourcesRemainIndependent() {
+        var state = MicrophoneMuteState()
+        #expect(state.set(false, from: .system) == nil)
+        #expect(state.set(true, from: .system) == true)
+        #expect(state.set(true, from: .system) == nil)
+        #expect(state.set(true, from: .app) == nil)
+        #expect(state.set(false, from: .system) == nil)
+        #expect(state.source == .app)
+        #expect(state.set(false, from: .app) == false)
+        #expect(state.source == .none)
+        #expect(state.set(true, from: .system) == true)
+        #expect(state.set(false, from: .system) == false)
+    }
+
     @Test("静音命令：系统/会议软件静音不能在 App 内解除")
     func micMuteCommandBlocksForeignMuteSources() {
         // 未静音：任何来源下都能静音

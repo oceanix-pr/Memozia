@@ -15,6 +15,7 @@
 		06347745AFEE6A064952D00F /* ScreenshotSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2620EF4E2054B693FDA1EFA5 /* ScreenshotSettingsView.swift */; };
 		069ABF373A3614768751EEE6 /* BuiltInModelStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8DC41B4980BB269F677630A4 /* BuiltInModelStorage.swift */; };
 		08666D3D5F41CAD20F3151CB /* StorageSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 751CE2AD97B1CAA467BB8E11 /* StorageSession.swift */; };
+		0892B4188C18B44AACF2ADA5 /* RecordingFinalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A93B7E7921E9CF0CA98BEBF0 /* RecordingFinalizationTests.swift */; };
 		09256B51E4E16132A88DA390 /* SystemTranscriptionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3BD6CFBAA69C6E211B6F4A7 /* SystemTranscriptionService.swift */; };
 		0A06A626208E68D61ABBA38D /* RacingWatchdog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AF8A44F2501190B9F5E9A1F /* RacingWatchdog.swift */; };
 		0A9091FB38A3B025783C39DB /* AppBranding.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E7BB34F6594360B6A42E502 /* AppBranding.swift */; };
@@ -150,6 +151,7 @@
 		8B87A7D547CD0A057C8B9481 /* HotkeySettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFDD9FEADF3689607DC82A7C /* HotkeySettingsView.swift */; };
 		8BDF8A53739F336EEF30FEDB /* TimeInterval+Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06E37A9B674FE13A32343D43 /* TimeInterval+Formatting.swift */; };
 		8C989E4FAA9C314D122C145E /* RecordingPermissionBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56889C108C6A2302CDD7476A /* RecordingPermissionBanner.swift */; };
+		8CF775DE76EED3AB39B06DF1 /* RecordingFinalizationSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCD7D4A4D1994B000637F5F3 /* RecordingFinalizationSession.swift */; };
 		8E0569F7211C0E497ECA653A /* EntryProcessingSteps.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB06ADB38DC359FD9EFF0FE4 /* EntryProcessingSteps.swift */; };
 		8E88EC929654809F4A29C693 /* RemindersURLDiagnostic.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7279C075A13CB368C3AE3803 /* RemindersURLDiagnostic.swift */; };
 		8F89595888224877BECAF609 /* ExportModifiers.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDCB6251B97A8DC65A1AF955 /* ExportModifiers.swift */; };
@@ -441,6 +443,7 @@
 		A07FDDC22DD9A96DCD5A8440 /* SpeakerDiarizationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeakerDiarizationService.swift; sourceTree = "<group>"; };
 		A0BB2E0F1413D99D988EE6C3 /* RecordingConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingConfig.swift; sourceTree = "<group>"; };
 		A3800E32F8F006EE07A909C3 /* MCPSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MCPSettingsView.swift; sourceTree = "<group>"; };
+		A93B7E7921E9CF0CA98BEBF0 /* RecordingFinalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingFinalizationTests.swift; sourceTree = "<group>"; };
 		A99E506C8E67BB2043ED92D5 /* EntryTodoEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntryTodoEditor.swift; sourceTree = "<group>"; };
 		ABF560472B6744BCC4DD9786 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		AD77EAE4FAEAAFC92EF20DB2 /* MemoziaPrivacyPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MemoziaPrivacyPolicy.swift; sourceTree = "<group>"; };
@@ -492,6 +495,7 @@
 		D608E7CED307A29121F2787F /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		D833898B776A1C9D77B63BA1 /* PromptTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptTemplate.swift; sourceTree = "<group>"; };
 		DC89F9835CBD4B466F792BFE /* TextFindReplace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextFindReplace.swift; sourceTree = "<group>"; };
+		DCD7D4A4D1994B000637F5F3 /* RecordingFinalizationSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingFinalizationSession.swift; sourceTree = "<group>"; };
 		E101AE3221485FB5C49F9C2D /* ScreenVideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenVideoRecorder.swift; sourceTree = "<group>"; };
 		E13A591C9E3A3684A5F11C8B /* MicCaptureRestartTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MicCaptureRestartTests.swift; sourceTree = "<group>"; };
 		E4BE88C531AA538F8A07AF41 /* SummarySources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SummarySources.swift; sourceTree = "<group>"; };
@@ -681,6 +685,7 @@
 				95E33AF3D8E2135B4FFAC8DF /* PIIScrubService.swift */,
 				BD2A77F1BD14F0F1118FC81E /* PortableBackup.swift */,
 				5AF8A44F2501190B9F5E9A1F /* RacingWatchdog.swift */,
+				DCD7D4A4D1994B000637F5F3 /* RecordingFinalizationSession.swift */,
 				7BD3F22B4125E61DC10438F9 /* RecordingMergeService.swift */,
 				74F687E8CD6CFB516A78954B /* RemindersService.swift */,
 				7279C075A13CB368C3AE3803 /* RemindersURLDiagnostic.swift */,
@@ -842,6 +847,7 @@
 				517030FF11591D5BAED46F2F /* ProcessingReliabilityTests.swift */,
 				886DFF49FFC46F97C78C4521 /* RecordingCaptureHealthTests.swift */,
 				09443FC097670B45C6E95798 /* RecordingCaptureReportTests.swift */,
+				A93B7E7921E9CF0CA98BEBF0 /* RecordingFinalizationTests.swift */,
 				41C93B104F316ABCD8EF9E40 /* RecordingMergeTests.swift */,
 				3A9D4AA047362A455EADAFCD /* RecordingSegmentTimelineTests.swift */,
 				8DAFC2BB57A91A940D9F7AA0 /* ScreenCaptureAuthorizationTests.swift */,
@@ -1312,6 +1318,7 @@
 				0EAD69AB36978D84ABCB3C71 /* RecordingConfig.swift in Sources */,
 				906D165E7450171FDA72125F /* RecordingDetailView.swift in Sources */,
 				25535D411197B9BD56747ABE /* RecordingElapsedLabel.swift in Sources */,
+				8CF775DE76EED3AB39B06DF1 /* RecordingFinalizationSession.swift in Sources */,
 				AD195C2101800A6E094DE4B5 /* RecordingListView.swift in Sources */,
 				6D4F7DA7754846C3D3F6FE39 /* RecordingMergeRequest.swift in Sources */,
 				E3F9FABB2B7651D707666736 /* RecordingMergeService.swift in Sources */,
@@ -1425,6 +1432,7 @@
 				DBEFE3AF9BACDC079B8CCBAD /* ProcessingReliabilityTests.swift in Sources */,
 				AACA4B31819F8EF5A84247AB /* RecordingCaptureHealthTests.swift in Sources */,
 				593A665362A5335C3FF68ADE /* RecordingCaptureReportTests.swift in Sources */,
+				0892B4188C18B44AACF2ADA5 /* RecordingFinalizationTests.swift in Sources */,
 				4D3529BE5C2C60C44AB9EB1B /* RecordingMergeTests.swift in Sources */,
 				FA5CB3A973BDEEEBA1840F06 /* RecordingSegmentTimelineTests.swift in Sources */,
 				7B4661916124794C4C1536F3 /* ScreenCaptureAuthorizationTests.swift in Sources */,
@@ -1574,7 +1582,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
@@ -1590,7 +1598,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOG = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 9.9.5;
+				MARKETING_VERSION = 9.9.6;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -1713,7 +1721,7 @@
 				CLANG_WARN_UNREACHABLE_CODE = YES;
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 175;
+				CURRENT_PROJECT_VERSION = 176;
 				DEAD_CODE_STRIPPING = YES;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -1735,7 +1743,7 @@
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOG = YES;
 				MACOSX_DEPLOYMENT_TARGET = 15.0;
-				MARKETING_VERSION = 9.9.5;
+				MARKETING_VERSION = 9.9.6;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

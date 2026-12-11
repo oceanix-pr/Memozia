@@ -111,6 +111,12 @@ final class RecordingSegmentTimelineStore: @unchecked Sendable {
     private var revision = 0
     @MainActor private var savedRevision = -1
 
+    /// 停录冻结列表时补齐已开始写入、但轮转完成回调尚未返回的分片。
+    var recordedFileNames: Set<String> {
+        lock.lock(); defer { lock.unlock() }
+        return Set(value.starts.keys)
+    }
+
     func noteWrite(to url: URL, hostTime: TimeInterval, frames: Int) {
         guard frames > 0, hostTime.isFinite else { return }
         lock.lock()

@@ -121,7 +121,7 @@ struct RecordingSegmentTimelineTests {
         let output = dir.appendingPathComponent("sample.m4a")
         let result = await recorder.mergeCapturedSegments(CapturedSegments(micURLs: [first, unreadable, recovered],
             sysURLs: [], finalURL: output, micFormatChanged: true))
-        #expect(result == output)
+        #expect(result.url == output)
         let file = try AVAudioFile(forReading: output)
         #expect(abs(Double(file.length) / file.processingFormat.sampleRate - 3) < 0.1)
         #expect(try energy(file, at: 0.1) > 0.05)
@@ -129,8 +129,8 @@ struct RecordingSegmentTimelineTests {
         #expect(try energy(file, at: 2.1) > 0.05, "恢复后的发言必须留在原时间，不能前移到 0.4 秒")
         #expect(try energy(file, at: 2.8) < 0.005)
         #expect([first, unreadable, recovered].allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
-        #expect(recorder.recordingCaptureReport.skippedSegments == [unreadable.lastPathComponent])
-        #expect(recorder.recordingCaptureReport.retainedOriginals == true)
+        #expect(result.report.skippedSegments == [unreadable.lastPathComponent])
+        #expect(result.report.retainedOriginals == true)
     }
 
     @Test(arguments: ["caf", "wav"])
@@ -157,7 +157,7 @@ struct RecordingSegmentTimelineTests {
         let recorder = MeetingRecorderService()
         let result = await recorder.mergeCapturedSegments(CapturedSegments(micURLs: [broken, later],
             sysURLs: [], finalURL: output, micFormatChanged: true))
-        #expect(result == output)
+        #expect(result.url == output)
         let file = try AVAudioFile(forReading: output)
         #expect(try energy(file, at: 0.1) > 0.05, "修复后的声音必须被合入")
         #expect(try energy(file, at: 1.1) < 0.005, "未采集到的声音不能被伪造或压缩")
@@ -165,7 +165,7 @@ struct RecordingSegmentTimelineTests {
         #expect(abs(Double(file.length) / file.processingFormat.sampleRate - 3) < 0.1)
         #expect(try Data(contentsOf: broken) == bytes, "修复仅操作副本，不改写原始证据")
         #expect(FileManager.default.fileExists(atPath: later.path))
-        let report = recorder.recordingCaptureReport
+        let report = result.report
         #expect(report.repairedSegments == [broken.lastPathComponent])
         #expect(report.skippedSegments == nil)
         #expect(report.retainedOriginals == true)
@@ -216,9 +216,9 @@ struct RecordingSegmentTimelineTests {
         let output = dir.appendingPathComponent("sample.m4a")
         let captured = CapturedSegments(micURLs: [audio], sysURLs: [], finalURL: output, micFormatChanged: false)
         try saveTimeline([:], in: dir)
-        #expect(await MeetingRecorderService().mergeCapturedSegments(captured) == nil)
+        #expect(await MeetingRecorderService().mergeCapturedSegments(captured).url == nil)
         try Data("broken".utf8).write(to: dir.appendingPathComponent(RecordingSegmentTimeline.fileName))
-        #expect(await MeetingRecorderService().mergeCapturedSegments(captured) == nil)
+        #expect(await MeetingRecorderService().mergeCapturedSegments(captured).url == nil)
         #expect(FileManager.default.fileExists(atPath: audio.path))
         #expect(throws: (any Error).self) { try RecordingSegmentTimeline.load(in: dir) }
     }

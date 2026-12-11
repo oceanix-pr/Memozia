@@ -250,33 +250,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
                 return .terminateLater
             }
-            if RecordingMergeActivity.shared.isRunning || MediaCleanupService.shared.isRunning || UpdatePermissionRepair.shared.isPreparing {
-                Task { @MainActor in
-                    // 导出本身由有界看门狗保护；等待事务完成，避免提交/删除中途退出。
-                    while RecordingMergeActivity.shared.isRunning || MediaCleanupService.shared.isRunning || UpdatePermissionRepair.shared.isPreparing {
-                        try? await Task.sleep(for: .milliseconds(200))
-                    }
-                    Self.completeTerminationFlow()
-                }
-                return .terminateLater
-            }
-            if MeetingRecorderService.shared.isMerging {
-                let waitSeconds = Self.mergeWaitSeconds()
-                Self.logger.notice("合并进行中，等待合并完成后再退出（按看门狗同源预计最多 \(Int(waitSeconds))s）")
-                Task { @MainActor in
-                    let deadline = Date().addingTimeInterval(waitSeconds)
-                    while MeetingRecorderService.shared.isMerging, Date() < deadline {
-                        try? await Task.sleep(for: .milliseconds(200))
-                    }
-                    if MeetingRecorderService.shared.isMerging {
-                        // 等待到期仍未完成：强退。此时 .merging 是 PID 化标记，
-                        // 下次启动识别到进程已死会立即过期并按分片重建，不会丢录音
-                        Self.logger.warning("等待合并收尾到期仍未完，强制退出；分片将由下次启动恢复拼接")
-                    }
-                    Self.completeTerminationFlow()
-                }
-                return .terminateLater
-            }
             Self.completeTerminationFlow()
             // completeTerminationFlow 收尾完成后**自行结束进程**（不再 reply）：
             // 避开 AppKit terminate → exit() 阶段 onnxruntime 静态析构的 abort。
@@ -301,12 +274,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// 本方法保证不返回，因此外层返回的 `.terminateLater` 只是把退出时机交给我们自己
     @MainActor
     private static func completeTerminationFlow() {
+        MeetingRecorderService.shared.stopAcceptingRecordingRequests()
         let service = WhisperLocalService.shared
         let needsUnload = service.hasLoadedModel
         Task { @MainActor in
             MCPServerController.shared.stopAcceptingRequests()
             // 先等待采集资源收尾（内部有界看门狗），再启动 worker。
             await MeetingRecorderService.shared.finalizeForTermination()
+            // 先停当前采集，再等待所有旧录音的混音、视频封装与保存，避免退出等待期间继续录音。
+            while RecordingMergeActivity.shared.isRunning || MediaCleanupService.shared.isRunning || UpdatePermissionRepair.shared.isPreparing {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            if MeetingRecorderService.shared.isMerging {
+                let waitSeconds = mergeWaitSeconds()
+                logger.notice("后台录音收尾进行中，退出前等待全部会话（最多 \(Int(waitSeconds))s）")
+                let deadline = Date().addingTimeInterval(waitSeconds)
+                while MeetingRecorderService.shared.isMerging, Date() < deadline {
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+                if MeetingRecorderService.shared.isMerging {
+                    logger.warning("等待后台录音收尾到期，保留 PID 标记及分片供下次启动恢复")
+                }
+            }
             await MCPServerController.shared.suspend()
             // 条目镜像（转写/总结/画面要点）此前是 fire-and-forget 写入：刚保存完就退出、
             // 被系统终止时会丢掉最后一次修改，而磁盘对账又会跳过已入库条目，下次启动也补不回来。

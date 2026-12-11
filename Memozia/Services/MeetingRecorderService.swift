@@ -47,11 +47,10 @@ final class MeetingRecorderService: @unchecked Sendable {
     /// 采集停止即复位
     var isScreenRecording = false
     /// 麦克风是否被静音（系统 mute 或本地手动静音）
-    var isMicMuted = false {
-        didSet { captureHealth.microphoneMuteChanged(isMicMuted) }
-    }
-    /// 静音来源
-    var muteSource: MuteSource = .none
+    var isMicMuted: Bool { microphoneMute.isMuted }
+    /// 界面展示的静音来源；内部保留各来源的独立状态。
+    var muteSource: MuteSource { microphoneMute.source }
+    private var microphoneMute = MicrophoneMuteState()
     /// 录音时长（秒）
     var elapsedSeconds: TimeInterval = 0
     /// 最近错误
@@ -70,6 +69,8 @@ final class MeetingRecorderService: @unchecked Sendable {
     private var captureHealth = RecordingCaptureHealth()
     private var activeCaptureSession: UUID?
     private var isStoppingCapture = false
+    private var terminationRequested = false
+    func stopAcceptingRecordingRequests() { terminationRequested = true }
     private var wakeRecoverySession: UUID?
     /// 当前是否有「麦克风恢复失败」挂起的告警：恢复成功后据此结算，避免停录时重复提示
     private var micRecoveryError: String?
@@ -80,20 +81,16 @@ final class MeetingRecorderService: @unchecked Sendable {
         localized: "麦克风正在切换，尝试恢复采集；期间麦克风声音可能缺失。"
     )
 
-    /// 停录后保存结构化采集详情；历史影响不再决定是否弹错误窗。
+    /// 当前采集会话的报告；停录时复制到独立的收尾快照。
     var recordingCaptureReport: RecordingCaptureReport {
         var report = captureHealth.report
-        if captureHadWarningBeforeMerge || (lastError != nil && !mergeHadDegradation) {
-            report.issues.append(.captureWarning)
-        }
-        if mergeHadDegradation { report.issues.append(.audioDegraded) }
-        report.skippedSegments = skippedSegmentNames.isEmpty ? nil : skippedSegmentNames
-        report.repairedSegments = repairedSegmentNames.isEmpty ? nil : repairedSegmentNames
-        report.retainedOriginals = retainedOriginals ? true : nil
+        if lastError != nil { report.issues.append(.captureWarning) }
         report.microphoneLastSuccessfulWriteAt = microphoneLastWrite
         report.microphoneWrittenFrames = microphoneFrames
         return report
     }
+
+    var recordingSessionID: UUID? { activeCaptureSession }
 
     var recordingWarningSummary: String? {
         let messages = [lastError, micRecoveryError, captureHealth.summary].compactMap { $0 }
@@ -110,21 +107,15 @@ final class MeetingRecorderService: @unchecked Sendable {
     /// （合并分片 + 入库 + 提示）。不能只靠警告让用户手动停：写满磁盘会同时弄坏
     /// 当前分片与 SwiftData 数据库，代价是整段录音丢失
     var onRequestStopForDiskPressure: (@MainActor () -> Void)?
-    /// 停止录音后的合并是否进行中：应用退出流程据此等待合并收尾，
-    /// 避免 Cmd+Q 杀死导出留下半成品 m4a 与 .merging 标记
-    private(set) var isMerging = false
-    private var mergeHadDegradation = false
-    private var captureHadWarningBeforeMerge = false
+    /// 包括混音、视频收尾及保存入库，退出和更新必须等所有会话完成。
+    private(set) var finalizationSessions: [RecordingFinalizationSession] = []
+    var isMerging: Bool { !finalizationSessions.isEmpty }
+    var mergeProjectedFinishAt: Date? { finalizationSessions.compactMap(\.mergeProjectedFinishAt).max() }
+    private var displayedFinalization: RecordingFinalizationSession? { finalizationSessions.first }
     private var segmentTimeline: RecordingSegmentTimelineStore?
     private var timelineSaveFailed = false
-    private var skippedSegmentNames: [String] = []
-    private var repairedSegmentNames: [String] = []
-    private var retainedOriginals = false
     private var microphoneLastWrite: Date?
     private var microphoneFrames: Int64?
-    /// 本次合并的预计完成时刻（由导出看门狗上限推得）：退出等待与看门狗**同源**，
-    /// 避免旧版写死 300s（而导出可跑至 3600s）造成“等待到期→强退→事故复现”
-    private(set) var mergeProjectedFinishAt: Date?
 
     /// 停录收尾的可观察阶段：把「检查分片 → 回声消除 → 混音导出 → 保存」拆成
     /// 独立阶段，供 UI 显示当前在做什么，避免长会议停录时用户误以为卡死
@@ -136,22 +127,28 @@ final class MeetingRecorderService: @unchecked Sendable {
         case saving
     }
 
-    /// 当前停录收尾阶段
-    private(set) var mergePhase: MergePhase = .idle
-    /// 回声消除进度：已完成片数 / 配对总片数（非回声阶段为 0）
-    private(set) var mergeProgressCompleted = 0
-    private(set) var mergeProgressTotal = 0
-    /// 当前阶段开始时刻：供 UI 显示已耗时
-    private(set) var mergeStageStartedAt: Date?
-    /// 回声消除阶段是否可请求取消（仅该阶段可取消；其余阶段不可中断，避免半成品文件）
-    var canCancelEchoReduction: Bool { mergePhase == .echoReduction }
-    /// 本次回声消除的取消标记：MainActor 请求取消，协作线程池里的滤波循环查询
-    private var echoReductionCancelFlag: CancellationFlag?
+    /// 界面展示最早尚未保存完成的会话；取消只作用于当前展示的回声消除。
+    var mergePhase: MergePhase { displayedFinalization?.mergePhase ?? .idle }
+    var mergeProgressCompleted: Int { displayedFinalization?.mergeProgressCompleted ?? 0 }
+    var mergeProgressTotal: Int { displayedFinalization?.mergeProgressTotal ?? 0 }
+    var mergeStageStartedAt: Date? { displayedFinalization?.mergeStageStartedAt }
+    var canCancelEchoReduction: Bool { displayedFinalization?.canCancelEchoReduction ?? false }
+    func requestCancelEchoReduction() { displayedFinalization?.requestCancelEchoReduction() }
 
-    /// 请求取消当前停录收尾的回声消除阶段（其余阶段不响应）。取消后已处理的分片保留，
-    /// 未处理的回退原始音轨，合并继续，录音照常入库。
-    func requestCancelEchoReduction() {
-        echoReductionCancelFlag?.cancel()
+    /// 从停止采集到保存结束保留会话与目录；相同输出路径只允许一个收尾所有者。
+    func beginFinalization(_ captured: CapturedSegments) -> RecordingFinalizationSession {
+        if let existing = finalizationSessions.first(where: { $0.captured.finalURL == captured.finalURL }) {
+            return existing
+        }
+        let session = RecordingFinalizationSession(captured: captured)
+        finalizationSessions.append(session)
+        return session
+    }
+
+    func finishFinalization(_ session: RecordingFinalizationSession) {
+        guard finalizationSessions.contains(where: { $0 === session }) else { return }
+        session.finish()
+        finalizationSessions.removeAll { $0 === session }
     }
 
     // MARK: - 子服务
@@ -215,8 +212,9 @@ final class MeetingRecorderService: @unchecked Sendable {
     /// 当前活动录音的文件夹名集合（周期巡检/手动刷新时排除：
     /// 静音/睡眠间隙可能使活动分片 mtime 变旧，避免把正在写入的分片误判为崩溃遗留）
     var activeRecordingFolderNames: Set<String> {
-        guard isRecording, let dir = segmentFolderDir else { return [] }
-        return [dir.lastPathComponent]
+        var folders = Set(finalizationSessions.map { $0.folderURL.lastPathComponent })
+        if let dir = segmentFolderDir { folders.insert(dir.lastPathComponent) }
+        return folders
     }
 
     #if os(macOS)
@@ -359,8 +357,9 @@ final class MeetingRecorderService: @unchecked Sendable {
     /// - Parameter config: 录音配置
     /// - Returns: 录音文件 URL（mixed 模式下为合并后的最终文件，录音停止后才生成）
     func startRecording(config: RecordingConfig) async throws -> URL {
+        guard !terminationRequested else { throw CancellationError() }
         guard !isStarting else { throw MeetingRecorderError.alreadyStarting }
-        guard !isRecording else { throw MeetingRecorderError.alreadyRecording }
+        guard !isRecording, !isStoppingCapture else { throw MeetingRecorderError.alreadyRecording }
         // 在任何 await 前占用启动状态，权限准备期间也必须阻止另一入口重入。
         isStarting = true
         recordingPermissionNotice = nil
@@ -368,6 +367,7 @@ final class MeetingRecorderService: @unchecked Sendable {
 
         try await prepareForRecording()
         try Task.checkCancellation()
+        guard !terminationRequested else { throw CancellationError() }
         guard !AppUpdateService.shared.isPreparingToInstall else {
             throw NSError(domain: "app.memozia.Updates", code: 2,
                           userInfo: [NSLocalizedDescriptionKey: String(localized: "请稍后重试更新。")])
@@ -393,15 +393,11 @@ final class MeetingRecorderService: @unchecked Sendable {
         var tapInstalled = false
         defer { if !tapInstalled { preparedTap?.invalidate() } }
         try Task.checkCancellation()
+        guard !terminationRequested else { throw CancellationError() }
 
         self.config = config
         lastError = nil
         micRecoveryError = nil
-        mergeHadDegradation = false
-        captureHadWarningBeforeMerge = false
-        skippedSegmentNames = []
-        repairedSegmentNames = []
-        retainedOriginals = false
         timelineSaveFailed = false
         microphoneLastWrite = nil
         microphoneFrames = nil
@@ -447,8 +443,7 @@ final class MeetingRecorderService: @unchecked Sendable {
             try segmentTimeline?.save(in: folderDir)
             // 静音状态复位：上一次会话可能停在静音（停止路径同样会复位），本次按配置重新决定。
             // 采集层在首包前应用初始静音；这里同步界面状态。
-            isMicMuted = false
-            muteSource = .none
+            resetMicrophoneMute()
 
             // 根据配置启动对应的采集服务（均写入第 1 片分片）
             let firstMicURL = micSegmentURLs[0]
@@ -467,14 +462,18 @@ final class MeetingRecorderService: @unchecked Sendable {
             // 首包已经按初始静音偏好写入；这里只更新界面，恢复重建保持该状态。
             // 仅系统音频来源没有麦克风轨，不需要也不应改写静音状态
             if config.startMuted, config.source != .systemAudio {
-                isMicMuted = true
-                muteSource = .local
+                // 首包已应用初始静音，不重复调用采集层。
+                microphoneMute = MicrophoneMuteState(locallyMuted: true)
+                captureHealth.microphoneMuteChanged(true)
                 logger.info("按偏好「录音开始时静音麦克风」以静音状态开始采集")
             }
 
+            try Task.checkCancellation()
+            guard !terminationRequested else { throw CancellationError() }
+
             // 启动系统静音监听（仅 macOS）
             #if os(macOS)
-            if config.autoMuteDetection {
+            if config.autoMuteDetection, config.source != .systemAudio {
                 setupMuteMonitor()
             }
             // 暂时停用 App 静音检测（AX 轮询 Teams/Zoom/腾讯会议静音按钮文案，
@@ -504,6 +503,7 @@ final class MeetingRecorderService: @unchecked Sendable {
         } catch {
             // 启动失败时清理已启动的子服务
             await stopAllCaptures()
+            resetMicrophoneMute()
             // 首包等待/后续声轨启动可能失败，但前面已写入的数据必须保留供恢复扫描。
             let preserveSegments = Self.hasCapturedFrames(in: micSegmentURLs + sysSegmentURLs)
             resetSegmentState()
@@ -525,7 +525,7 @@ final class MeetingRecorderService: @unchecked Sendable {
     /// - Returns: 录音文件 URL（失败返回 nil）
     func stopRecording() async -> URL? {
         guard let captured = await stopCapturing() else { return nil }
-        return await mergeCapturedSegments(captured)
+        return await mergeCapturedSegments(captured).url
     }
 
     /// 仅停止采集并冻结本次的记录信息，**不做合并**。
@@ -570,35 +570,35 @@ final class MeetingRecorderService: @unchecked Sendable {
         saveCaptureTimeline()
         captureHealth.finish()
 
+        let captured = pendingMergeFinalURL.map {
+            CapturedSegments(micURLs: micSegmentURLs, sysURLs: sysSegmentURLs, finalURL: $0,
+                             micFormatChanged: micFormatChanged, source: config.source,
+                             startedAt: startDate ?? Date(), estimatedDuration: elapsedSeconds,
+                             report: recordingCaptureReport, warning: recordingWarningSummary,
+                             preserveOriginals: timelineSaveFailed || lastError != nil || micRecoveryError != nil,
+                             echoReductionEnabled: EchoReductionPreference.isEnabled(),
+                             recordedFileNames: segmentTimeline?.recordedFileNames ?? [])
+        }
+        // 在释放采集状态之前登记目录和 .merging；扫描不能抢在保存入库前接管。
+        if let captured { _ = beginFinalization(captured) }
         isRecording = false
         isScreenRecording = false
         elapsedSeconds = 0
-        muteSource = .none
-        isMicMuted = false
+        resetMicrophoneMute()
 
-        // 取出分片列表与最终文件路径，重置状态
-        let micURLs = micSegmentURLs
-        let sysURLs = sysSegmentURLs
-        let formatChanged = micFormatChanged
-        let finalURL = pendingMergeFinalURL
         resetSegmentState()
         pendingMergeFinalURL = nil
         startDate = nil
 
-        guard let finalURL else { return nil }
-        return CapturedSegments(micURLs: micURLs, sysURLs: sysURLs, finalURL: finalURL,
-                                micFormatChanged: formatChanged)
+        return captured
     }
 
-    /// 合并 `stopCapturing()` 冻结的分片为最终文件（耗时操作，可在停止采集后异步执行）
-    /// - Returns: 录音文件 URL（失败返回 nil）
-    func mergeCapturedSegments(_ captured: CapturedSegments) async -> URL? {
-        let resultURL = await mergeSegments(
-            micURLs: captured.micURLs, sysURLs: captured.sysURLs, outputURL: captured.finalURL,
-            skipEchoReduction: captured.micFormatChanged
-        )
-        logger.info("停止录音: \(resultURL?.lastPathComponent ?? "nil")")
-        return resultURL
+    /// 仅需音频产物的便捷入口；完整停录保存由 ViewModel 持有会话直到入库结束。
+    func mergeCapturedSegments(_ captured: CapturedSegments) async -> RecordingFinalizationResult {
+        let session = beginFinalization(captured)
+        defer { finishFinalization(session) }
+        let url = await session.merge()
+        return RecordingFinalizationResult(url: url, report: session.recordingCaptureReport, error: session.lastError)
     }
 
     /// 应用退出时的紧急收尾：停止采集并 finalize 当前分片，已轮转的分片本就可播放，
@@ -607,6 +607,16 @@ final class MeetingRecorderService: @unchecked Sendable {
     /// AVAssetWriter.finishWriting。看门狗到点后放弃等待，但后台 worker 只能在主进程释放
     /// DatabaseOwnershipLock 后恢复分片，不会与还在收尾的 writer 并发操作。
     func finalizeForTermination() async {
+        stopAcceptingRecordingRequests()
+        // 正常停录已在封存资源时，让原流程独占完成，不能并发重置其分片列表。
+        let deadline = Date().addingTimeInterval(10)
+        while (isStarting || isStoppingCapture), Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        guard !isStarting, !isStoppingCapture else {
+            logger.warning("退出时采集启动/停止仍未完成，保留资源供进程退出后恢复")
+            return
+        }
         #if os(macOS)
         // 录屏视频轨先收尾：`ScreenVideoRecorder` 由 `RecordingViewModel` 私有持有，不在本服务内，
         // 只能经其静态登记表按「资源是否存在」找到并停采/封装；且"音频已停但视频仍在采集"
@@ -643,8 +653,7 @@ final class MeetingRecorderService: @unchecked Sendable {
         isRecording = false
         isScreenRecording = false
         elapsedSeconds = 0
-        muteSource = .none
-        isMicMuted = false
+        resetMicrophoneMute()
         resetSegmentState()
         pendingMergeFinalURL = nil
         startDate = nil
@@ -720,7 +729,7 @@ final class MeetingRecorderService: @unchecked Sendable {
         #if os(macOS)
         if sysActive {
             let newSysURL = Self.sysSegmentURL(folderDir: folderDir, baseName: baseName, index: nextIndex)
-            if await systemCapture.rotateWriter(to: newSysURL) {
+            if await systemCapture.rotateWriter(to: newSysURL), segmentSessionID == session {
                 sysSegmentURLs.append(newSysURL)
             }
         }
@@ -738,390 +747,26 @@ final class MeetingRecorderService: @unchecked Sendable {
         logger.info("分片轮转 → 第 \(nextIndex) 片")
     }
 
-    // MARK: - 音频拼接与合并（分片）
-
-    /// 把各轨分片拼接/合并为最终文件：
-    /// - 两轨均有可播放分片：各自顺序拼接后叠加混音导出
-    /// - 仅一轨有可播放分片：该轨分片顺序拼接（旧版 m4a 单分片直接改名）
-    /// - 全部不可播放（仅旧版 AAC 分片缺 moov atom）：保留分片并提示用户
-    /// 完整且无采集故障时清理分片；降级/跳片时全部保留；
-    /// 失败时保留分片供手动处理
-    /// - Returns: 最终文件 URL；失败返回 nil
-    private func mergeSegments(
-        micURLs: [URL], sysURLs: [URL], outputURL: URL, skipEchoReduction: Bool
-    ) async -> URL? {
-        isMerging = true
-        mergeHadDegradation = false
-        repairedSegmentNames = []
-        captureHadWarningBeforeMerge = lastError != nil
-        mergePhase = .inspectingSegments
-        mergeProgressCompleted = 0
-        mergeProgressTotal = 0
-        mergeStageStartedAt = Date()
-        defer {
-            isMerging = false
-            mergeProjectedFinishAt = nil
-            mergePhase = .idle
-            mergeProgressCompleted = 0
-            mergeProgressTotal = 0
-            mergeStageStartedAt = nil
-            echoReductionCancelFlag = nil
-        }
-
-        // 合并互斥：合并期间在录音文件夹写入 PID 化标记（内容含写标记进程 PID 与开始时间），
-        // 阻止磁盘扫描/守护进程把“合并进行中”的中间态误判为崩溃遗留而介入
-        //（曾发生扫描删掉正在导出的半成品、争抢分片导致全部失败）；defer 保证任何路径都移除
-        let folderURL = outputURL.deletingLastPathComponent()
-        FileSyncService.writeMergeMarker(at: folderURL)
-        defer { FileSyncService.removeMergeMarker(at: folderURL) }
-
-        var timeline: RecordingSegmentTimeline?
-        do { timeline = try RecordingSegmentTimeline.load(in: folderURL) }
-        catch {
-            retainedOriginals = true
-            lastError = String(localized: "录音时间轴保存失败，原始分片已保留。")
-            logger.error("无法读取录音时间轴，停止合并并保留原片: \(error.localizedDescription)")
-            return nil
-        }
-
-        var usable: [URL: URL] = [:]
-        var repairedCopies: [URL] = []
-        var repairedNames: [String] = []
-        defer { removeSegments(repairedCopies) }
-        for url in micURLs + sysURLs {
-            if await isPlayable(at: url) {
-                usable[url] = url
-            } else if let repaired = await FileSyncService.repairedPCMContainerCopy(at: url) {
-                usable[url] = repaired
-                repairedCopies.append(repaired)
-                repairedNames.append(url.lastPathComponent)
-                // 修复只恢复容器，不改变样本所在的原始时间，不能顺序拼接压缩缺口。
-                let start = timeline?.starts[url.lastPathComponent]
-                timeline?.starts[repaired.lastPathComponent] = start
-            }
-        }
-        var micOK = micURLs.compactMap { usable[$0] }
-        let sysOK = sysURLs.compactMap { usable[$0] }
-
-        skippedSegmentNames = (micURLs + sysURLs).filter { usable[$0] == nil }.map(\.lastPathComponent)
-        let skipped = skippedSegmentNames.count
-        retainedOriginals = skipped > 0 || !repairedNames.isEmpty || timelineSaveFailed || captureHadWarningBeforeMerge
-            || micRecoveryError != nil || captureHealth.report.hasWarning
-        if skipped > 0 {
-            mergeHadDegradation = true
-            logger.warning("跳过 \(skipped) 个不可播放分片（静音期空段或异常退出遗留的未 finalize 分片）")
-        }
-
-        let estimatedDuration = TimeInterval(max(micOK.count, sysOK.count)) * segmentDuration
-        // 导出超时上限（秒）：挂起检测用，远大于正常耗时（2.2h 素材实测恢复导出 ~35s）；
-        // 基础 10 分钟 + 每小时素材 7.5 分钟，上限 1 小时
-        let exportTimeout = FileSyncService.mergeExportTimeout(estimatedAudioDuration: estimatedDuration)
-        // 回声消除的独立时间预算：旧实现没有独立预算，该阶段一旦卡住整个停录就无反馈
-        let echoTimeout = FileSyncService.echoReductionTimeout(estimatedAudioDuration: estimatedDuration)
-
-        // 预计完成时刻 = 回声消除上限 + 导出上限 + 探测/写盘余量，供退出流程同源等待。
-        // 在回声消除**之前**起算：两个阶段的耗时都要计入，否则退出流程会按过期时刻提前放弃等待
-        mergeProjectedFinishAt = Date().addingTimeInterval(echoTimeout + exportTimeout + 30)
-
-        // 离线参考回声消除：以系统音轨为参考，清掉麦克风轨里泄漏进来的远端声音
-        //（远端声音从本地扬声器外放后被麦克风采回，同一句话在两条轨各有一份，
-        // 混音后会造成转写重复与说话人误判）。只对已确认可播放的成对分片处理，
-        // 任一环节失败/超时/取消都回退为原始分片，不丢音频、不阻断合并入库。
-        var createdCleanURLs: [URL] = []
-        if !skipEchoReduction, !micOK.isEmpty, !sysOK.isEmpty, EchoReductionPreference.isEnabled(),
-           await RecordingSegmentTimeline.canReduceEcho(mic: micOK, system: sysOK, timeline: timeline) {
-            if let reduced = await runEchoReduction(
-                micOK: micOK, sysOK: sysOK, outputURL: outputURL, timeout: echoTimeout
-            ) {
-                for (original, cleaned) in zip(micOK, reduced.micURLs) {
-                    let start = timeline?.starts[original.lastPathComponent]
-                    timeline?.starts[cleaned.lastPathComponent] = start
-                }
-                micOK = reduced.micURLs
-                createdCleanURLs = reduced.createdURLs
-            }
-        }
-
-        mergePhase = .mixing
-        mergeStageStartedAt = Date()
-
-        guard !micOK.isEmpty || !sysOK.isEmpty else {
-            logger.error("全部分片均不可播放: mic=\(micURLs.count) sys=\(sysURLs.count)")
-            lastError = String(localized: "录音分片均已损坏，无法生成最终文件。分片文件已保留在录音文件夹，可用 ffmpeg 等专业工具尝试修复。")
-            return nil
-        }
-
-        // 合并成功后需清理的全部分片：原始分片 + 回声消除新建的清理分片
-        let cleanupURLs = micURLs + sysURLs + createdCleanURLs
-
-        // 两轨均可用：拼接后叠加混音
-        if !micOK.isEmpty && !sysOK.isEmpty {
-            if await exportMixedComposition(micSegments: micOK, sysSegments: sysOK, outputURL: outputURL, timeout: exportTimeout, timeline: timeline) {
-                repairedSegmentNames = repairedNames
-                // 只有完整且无采集故障的合并才删除原片；未知/未消费素材保留。
-                let shellCount = micURLs.count + sysURLs.count - micOK.count - sysOK.count
-                if !retainedOriginals { removeSegments(cleanupURLs) }
-                if shellCount > 0 {
-                    logger.warning("已保留 \(shellCount) 个未合入分片供修复")
-                }
-                mergePhase = .saving
-                logger.info("音频合并完成: \(outputURL.lastPathComponent)")
-                return outputURL
-            }
-            // 混音导出失败：回退为仅拼接麦克风轨
-            mergeHadDegradation = true
-            retainedOriginals = true
-            logger.error("双轨混音失败，回退为仅麦克风音轨")
-            lastError = String(localized: "两条音轨合并失败，已保留麦克风音轨，系统音频可能丢失。")
-        } else if micOK.isEmpty, config.source != .systemAudio {
-            mergeHadDegradation = true
-            lastError = String(localized: "麦克风声轨无可播放分片，已使用系统音频音轨。")
-        } else if sysOK.isEmpty, config.source == .mixed {
-            mergeHadDegradation = true
-        }
-
-        retainedOriginals = retainedOriginals || mergeHadDegradation
-
-        // 单轨路径：按时间轴保留缺口（麦克风优先）
-        let single = !micOK.isEmpty ? micOK : sysOK
-        if let result = await concatOrMove(segments: single, to: outputURL, timeout: exportTimeout, timeline: timeline) {
-            // 双轨导出失败后的单轨回退，只能确认被实际选中声轨的分片已修复合入。
-            let consumedOriginals = !micOK.isEmpty ? micURLs : sysURLs
-            repairedSegmentNames = consumedOriginals.filter {
-                guard let prepared = usable[$0] else { return false }
-                return prepared != $0
-            }.map(\.lastPathComponent)
-            // 单轨回退与跳片时保留全部原片，不能删除未合入的另一轨。
-            if !retainedOriginals { removeSegments(cleanupURLs) }
-            mergePhase = .saving
-            logger.info("分片拼接完成: \(outputURL.lastPathComponent)（\(single.count) 片）")
-            return result
-        }
-
-        // 拼接也失败：保留分片供手动处理
-        lastError = (lastError ?? "") + String(format: String(localized: "\n⚠️ 录音分片拼接失败，分片文件已保留在录音文件夹（共 %d 个），请手动处理。"), single.count)
-        return nil
-    }
-
-    /// 运行回声消除阶段：独立看门狗 + 取消 + 进度。
-    ///
-    /// 看门狗超时或用户取消时，回退为原始音轨继续合并（不丢音频、不阻断入库）。
-    /// 超时属于「操作挂起被放弃」：被等操作成为孤儿任务，可能仍在写清理分片，
-    /// 故超时后清理文件夹里残留的 `_mic_clean` 文件，避免留下磁盘垃圾。
-    /// - Returns: 处理结果；超时/无可处理结果时返回 nil。
-    private func runEchoReduction(
-        micOK: [URL],
-        sysOK: [URL],
-        outputURL: URL,
-        timeout: TimeInterval
-    ) async -> EchoReductionService.Result? {
-        mergePhase = .echoReduction
-        mergeProgressCompleted = 0
-        mergeProgressTotal = min(micOK.count, sysOK.count)
-        mergeStageStartedAt = Date()
-
-        let cancelFlag = CancellationFlag()
-        echoReductionCancelFlag = cancelFlag
-        let deadline = Date().addingTimeInterval(timeout)
-        let resultBox = LockedBox<EchoReductionService.Result?>(nil)
-
-        let finished = await RacingWatchdog.race(
-            name: "停录回声消除",
-            timeout: timeout,
-            onTimeout: { cancelFlag.cancel() }
-        ) { [self] in
-            let reduced = await EchoReductionService.reduceEcho(
-                micURLs: micOK,
-                sysURLs: sysOK,
-                deadline: deadline,
-                isCancelled: { cancelFlag.isCancelled },
-                onProgress: { completed, total in
-                    Task { @MainActor in
-                        self.mergeProgressCompleted = completed
-                        self.mergeProgressTotal = total
-                    }
-                }
-            )
-            resultBox.value = reduced
-        }
-
-        echoReductionCancelFlag = nil
-
-        guard finished else {
-            // 超时：放弃等待挂起的孤儿任务，回退原始音轨，并清理其可能残留的清理分片
-            logger.error("停录回声消除超时（>\(Int(timeout))s），跳过并回退原始音轨")
-            removeLeftoverCleanedSegments(in: outputURL.deletingLastPathComponent())
-            return nil
-        }
-        return resultBox.value
-    }
-
-    /// 清理因超时/异常中断残留的 `_mic_clean` 分片（这些文件不在任何待合并列表中）。
-    /// 仅在回声消除阶段未能正常返回时调用；best-effort，不影响主流程。
-    private func removeLeftoverCleanedSegments(in folderURL: URL) {
-        guard let items = try? FileManager.default.contentsOfDirectory(
-            at: folderURL, includingPropertiesForKeys: nil
-        ) else { return }
-        for url in items where url.lastPathComponent.contains("_mic_clean") {
-            try? FileManager.default.removeItem(at: url)
-        }
-    }
-
-    /// 顺序拼接分片导出为最终 m4a；旧版 m4a 单分片直接移动（零开销），
-    /// PCM 分片（caf/wav）必须经导出转为 AAC 容器
-    /// - Returns: 输出文件 URL；失败返回 nil
-    private func concatOrMove(segments: [URL], to outputURL: URL, timeout: TimeInterval, timeline: RecordingSegmentTimeline?) async -> URL? {
-        guard !segments.isEmpty else { return nil }
-        var temporaryFiles: [URL] = []
-        defer { removeSegments(temporaryFiles) }
-        do {
-            let composition = AVMutableComposition()
-            let track = composition.addMutableTrack(
-                withMediaType: .audio,
-                preferredTrackID: kCMPersistentTrackID_Invalid
-            )
-            let seconds = try await RecordingSegmentTimeline.append(segments, to: track, timeline: timeline, temporaryFiles: &temporaryFiles)
-            guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
-                return nil
-            }
-            if FileManager.default.fileExists(atPath: outputURL.path) {
-                try? FileManager.default.removeItem(at: outputURL)
-            }
-            try await exportWithWatchdog(exporter, outputURL: outputURL, estimatedAudioDuration: seconds, timeout: timeout)
-            // 校验可播放性：导出过程被中断会留下容器未 finalize 的损坏文件
-            return await isPlayable(at: outputURL) ? outputURL : nil
-        } catch {
-            logger.error("分片拼接异常: \(error.localizedDescription)")
-            return nil
-        }
-    }
-
-    /// 两条轨各自顺序拼接后叠加混音导出为最终文件
-    /// - Returns: 是否成功（含导出后可播放性校验）
-    private func exportMixedComposition(micSegments: [URL], sysSegments: [URL], outputURL: URL, timeout: TimeInterval, timeline: RecordingSegmentTimeline?) async -> Bool {
-        var temporaryFiles: [URL] = []
-        defer { removeSegments(temporaryFiles) }
-        do {
-            let composition = AVMutableComposition()
-
-            // 麦克风轨：分片顺序拼接
-            let micTrack = composition.addMutableTrack(
-                withMediaType: .audio,
-                preferredTrackID: kCMPersistentTrackID_Invalid
-            )
-            let micSeconds = try await RecordingSegmentTimeline.append(micSegments, to: micTrack, timeline: timeline, temporaryFiles: &temporaryFiles)
-
-            // 系统音频轨：分片顺序拼接，与麦克风同时开始（叠加混音）
-            let sysTrack = composition.addMutableTrack(
-                withMediaType: .audio,
-                preferredTrackID: kCMPersistentTrackID_Invalid
-            )
-            let sysSeconds = try await RecordingSegmentTimeline.append(sysSegments, to: sysTrack, timeline: timeline, temporaryFiles: &temporaryFiles)
-
-            guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetAppleM4A) else {
-                return false
-            }
-            if FileManager.default.fileExists(atPath: outputURL.path) {
-                try? FileManager.default.removeItem(at: outputURL)
-            }
-            let estimatedSeconds = max(micSeconds, sysSeconds)
-            try await exportWithWatchdog(exporter, outputURL: outputURL, estimatedAudioDuration: estimatedSeconds, timeout: timeout)
-            // 导出后校验：导出过程中进程退出/崩溃会留下体积完整但容器未 finalize 的损坏文件
-            return await isPlayable(at: outputURL)
-        } catch {
-            logger.error("混音导出异常: \(error.localizedDescription)")
-            return false
-        }
-    }
-
-    /// 删除已处理的分片文件
-    private func removeSegments(_ urls: [URL]) {
-        for url in urls {
-            do { try FileManager.default.removeItem(at: url) }
-            catch { logger.error("清理音频分片失败: \(error.localizedDescription, privacy: .private)") }
-        }
-    }
-
-    /// 导出挂起看门狗：AVAssetExportSession 偶发永久挂起（20260910 会议事故实证：
-    /// 合并卡死、.merging 标记无法释放、半成品残留且无任何用户可见反馈）。
-    /// 超时后抛错，由调用方走失败清理路径（defer 释放标记、保留分片供恢复）
-    private func exportWithWatchdog(
-        _ exporter: AVAssetExportSession,
-        outputURL: URL,
-        estimatedAudioDuration: TimeInterval,
-        timeout: TimeInterval
-    ) async throws {
-        // AVAssetExportSession 非 Sendable：session 仅由导出任务独占操作，
-        // 错误留在 LockedBox 内交接
-        nonisolated(unsafe) let session = exporter
-        let errorBox = LockedBox<SentError?>(nil)
-        // 超时后尽力中止导出；即使不响应取消，RacingWatchdog 也能真正返回
-        // （旧版结构化并发组必须 join 挂起的导出子任务，“假超时”会永久卡在停录/退出路径）
-        let finished = await RacingWatchdog.race(
-            name: "录音合并导出 \(outputURL.lastPathComponent)",
-            timeout: timeout,
-            onTimeout: {
-                // 超时后必须尽力中止导出：否则该导出可能继续往 outputURL 写，
-                // 而调用方（合并/抽轨/对账）此后可能已删除或重建同一路径。
-                // cancelExport() 在 macOS 27 被标记弃用但仍可用，故无条件调用
-                // （仅产生一条弃用警告；旧系统本就依赖它中止挂起的导出）
-                session.cancelExport()
-            }
-        ) {
-            do {
-                try await session.export(to: outputURL, as: .m4a)
-            } catch {
-                errorBox.value = SentError(error)
-            }
-        }
-        guard finished else {
-            if Task.isCancelled { throw CancellationError() }
-            throw MeetingRecorderError.exportTimeout
-        }
-        if let exportError = errorBox.value {
-            throw exportError.value
-        }
-    }
-
-    /// 校验音频文件可播放（时长 > 0 且有音轨）
-    private func isPlayable(at url: URL) async -> Bool {
-        let asset = AVURLAsset(url: url)
-        guard let duration = try? await asset.load(.duration) else { return false }
-        let seconds = CMTimeGetSeconds(duration)
-        guard seconds.isFinite, seconds > 0 else { return false }
-        let tracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
-        return !tracks.isEmpty
-    }
-
-    /// 移动文件到目标位置（覆盖已存在的目标文件）
-    private func moveFile(at src: URL, to dst: URL) throws -> URL {
-        if FileManager.default.fileExists(atPath: dst.path) {
-            try FileManager.default.removeItem(at: dst)
-        }
-        try FileManager.default.moveItem(at: src, to: dst)
-        return dst
-    }
-
     /// 切换本地手动静音
     func toggleLocalMute() {
-        if isMicMuted {
-            // 如果当前静音来源是 app 或 system，不允许本地解除静音
-            if muteSource == .app || muteSource == .system {
-                logger.info("当前静音由 \(self.muteSource.rawValue) 触发，无法手动解除")
-                return
-            }
-            // 恢复结果由 MicCaptureService 的采集事件上报（恢复失败会明确告警），
-            // 这里不再抛出/捕获：否则「正在恢复」会被当成一次即时错误重复提示
-            micCapture.unmute()
-            isMicMuted = false
-            if muteSource == .local { muteSource = .none }
-            logger.info("解除本地静音")
-        } else {
+        guard config.source != .systemAudio,
+              MicMuteCommand.canToggle(isMuted: isMicMuted, source: muteSource) else { return }
+        applyMicrophoneMute(!microphoneMute.locallyMuted, from: .local)
+    }
+
+    private func applyMicrophoneMute(_ muted: Bool, from source: MuteSource) {
+        guard let effectiveMute = microphoneMute.set(muted, from: source) else { return }
+        if effectiveMute {
             micCapture.mute()
-            isMicMuted = true
-            muteSource = .local
-            logger.info("已本地静音")
+        } else {
+            micCapture.unmute()
         }
+        captureHealth.microphoneMuteChanged(effectiveMute)
+    }
+
+    private func resetMicrophoneMute() {
+        microphoneMute = MicrophoneMuteState()
+        captureHealth.microphoneMuteChanged(false)
     }
 
     // MARK: - 私有方法
@@ -1155,39 +800,29 @@ final class MeetingRecorderService: @unchecked Sendable {
     }
 
     private func setupMuteMonitor() {
+        let session = activeCaptureSession
         muteMonitor.onMuteChange = { [weak self] muted in
             guard let self else { return }
             Task { @MainActor in
+                guard let session, self.activeCaptureSession == session, !self.isStoppingCapture else { return }
                 self.handleSystemMuteChange(muted)
             }
         }
         muteMonitor.start()
     }
 
-    /// 系统静音状态变化处理
+    /// 系统事件只更新系统静音，不改变用户的手动选择。
     private func handleSystemMuteChange(_ muted: Bool) {
-        // 系统静音时自动暂停麦克风采集；解除时恢复（除非用户也手动静音了）
-        if muted {
-            micCapture.mute()
-            isMicMuted = true
-            muteSource = .system
-            logger.info("检测到系统静音，已暂停麦克风采集")
-        } else {
-            // 系统解除静音：仅当非本地手动静音且非 app 静音时才恢复
-            if muteSource != .local && muteSource != .app {
-                micCapture.unmute()
-                isMicMuted = false
-                muteSource = .none
-                logger.info("系统静音解除，恢复麦克风采集")
-            }
-        }
+        applyMicrophoneMute(muted, from: .system)
     }
 
     /// 设置 App 静音检测器
     private func setupAppMuteDetector() {
+        let session = activeCaptureSession
         appMuteDetector.onMuteChange = { [weak self] (muted: Bool) in
             guard let self else { return }
             Task { @MainActor in
+                guard let session, self.activeCaptureSession == session, !self.isStoppingCapture else { return }
                 self.handleAppMuteChange(muted)
             }
         }
@@ -1198,26 +833,9 @@ final class MeetingRecorderService: @unchecked Sendable {
         }
     }
 
-    /// App 层静音状态变化处理（Teams/Zoom 等会议软件内静音）
+    /// App 层静音状态变化处理（检测器当前未启用）。
     private func handleAppMuteChange(_ muted: Bool) {
-        logger.info("[App静音] 收到回调 muted=\(muted) 当前muteSource=\(self.muteSource.rawValue) isMicMuted=\(self.isMicMuted)")
-        if muted {
-            // 会议软件内静音 → 自动暂停 Memozia 麦克风采集
-            micCapture.mute()
-            isMicMuted = true
-            muteSource = .app
-            logger.info("[App静音] ✅ 已暂停麦克风采集 (muteSource=.app)")
-        } else {
-            // 会议软件解除静音：仅当非本地手动静音且非系统静音时才恢复
-            if muteSource != .local && muteSource != .system {
-                micCapture.unmute()
-                isMicMuted = false
-                muteSource = .none
-                logger.info("[App静音] ✅ 已恢复麦克风采集 (muteSource=.none)")
-            } else {
-                logger.info("[App静音] 跳过恢复，当前 muteSource=\(self.muteSource.rawValue)（本地/系统静音优先）")
-            }
-        }
+        applyMicrophoneMute(muted, from: .app)
     }
     #endif
 
@@ -1239,10 +857,12 @@ final class MeetingRecorderService: @unchecked Sendable {
     private func startTimer() {
         // 录音开始即建立节拍基准：起始预检刚做过，没必要在第一个 tick 再 stat 一次
         diskPacer = TimePacer(interval: diskCheckInterval, lastFiredAt: Date())
+        let session = activeCaptureSession
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             // 整个逻辑在 MainActor 上执行，避免 @Sendable 闭包访问 @MainActor 属性
             Task { @MainActor in
-                guard let self, let start = self.startDate else { return }
+                guard let self, let session, self.activeCaptureSession == session,
+                      !self.isStoppingCapture, let start = self.startDate else { return }
                 self.elapsedSeconds = Date().timeIntervalSince(start)
                 // 录音中定期检查磁盘空间（每 30 秒），写满前提醒/止损。
                 // 按**时间差**放行：旧写法 `Int(elapsed) % 30 == 0` 要求定时器正好落在
@@ -1305,18 +925,21 @@ final class MeetingRecorderService: @unchecked Sendable {
     private func setupSleepObservers() {
         guard sleepObservers.isEmpty else { return }
         let center = NSWorkspace.shared.notificationCenter
+        let session = activeCaptureSession
         sleepObservers.append(center.addObserver(
             forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.handleSystemWillSleep()
+                guard let self, let session, self.activeCaptureSession == session else { return }
+                self.handleSystemWillSleep()
             }
         })
         sleepObservers.append(center.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                await self?.handleSystemDidWake()
+                guard let self, let session, self.activeCaptureSession == session else { return }
+                await self.handleSystemDidWake()
             }
         })
     }
@@ -1476,6 +1099,37 @@ enum MuteSource: String {
     case local    // 用户手动静音
 }
 
+/// 各来源独立持有静音；只有有效状态改变才需要调用采集层。
+struct MicrophoneMuteState {
+    private(set) var locallyMuted = false
+    private var systemMuted = false
+    private var appMuted = false
+
+    init(locallyMuted: Bool = false) {
+        self.locallyMuted = locallyMuted
+    }
+
+    var isMuted: Bool { locallyMuted || systemMuted || appMuted }
+
+    /// 保持界面原有的禁用规则：外部静音时不能在本应用解除。
+    var source: MuteSource {
+        if systemMuted { return .system }
+        if appMuted { return .app }
+        return locallyMuted ? .local : .none
+    }
+
+    mutating func set(_ muted: Bool, from source: MuteSource) -> Bool? {
+        let wasMuted = isMuted
+        switch source {
+        case .local: locallyMuted = muted
+        case .system: systemMuted = muted
+        case .app: appMuted = muted
+        case .none: return nil
+        }
+        return wasMuted == isMuted ? nil : isMuted
+    }
+}
+
 /// 录音服务错误
 enum MeetingRecorderError: LocalizedError {
     case insufficientDiskSpace(Int64)
@@ -1512,10 +1166,55 @@ private let diskCheckInterval: TimeInterval = 30
 /// `@MainActor` 类中的嵌套类型会继承隔离，跨 `await` 传递会受限。
 /// 为值类型且成员均 Sendable，可在停止采集与异步合并之间安全交接。
 struct CapturedSegments: Sendable {
+    let id: UUID
     let micURLs: [URL]
     let sysURLs: [URL]
     let finalURL: URL
     let micFormatChanged: Bool
+    let source: RecordingSource
+    let startedAt: Date
+    let estimatedDuration: TimeInterval
+    let report: RecordingCaptureReport
+    let warning: String?
+    let preserveOriginals: Bool
+    let echoReductionEnabled: Bool
+
+    init(micURLs: [URL], sysURLs: [URL], finalURL: URL, micFormatChanged: Bool,
+         source: RecordingSource = .mixed, startedAt: Date = Date(), estimatedDuration: TimeInterval = 0,
+         report: RecordingCaptureReport = RecordingCaptureReport(), warning: String? = nil,
+         preserveOriginals: Bool = false, echoReductionEnabled: Bool = true,
+         recordedFileNames: Set<String> = []) {
+        id = UUID()
+        // 系统 writer 先切换到新片，再异步封装旧片；停止可能先于轮转返回。
+        // 成功写入时间轴属于本次采集，冻结时把这类新片补入旧会话，迟到回调不再修改新会话。
+        let folder = finalURL.deletingLastPathComponent()
+        let base = finalURL.deletingPathExtension().lastPathComponent
+        func includingRecorded(_ urls: [URL], track: String, ext: String) -> [URL] {
+            var seen = Set(urls)
+            let recorded = recordedFileNames.filter {
+                $0 == URL(fileURLWithPath: $0).lastPathComponent
+                    && $0.hasPrefix("\(base)_\(track)_tmp_") && $0.hasSuffix(".\(ext)")
+            }.sorted().map { folder.appendingPathComponent($0) }
+            return urls + recorded.filter { seen.insert($0).inserted }
+        }
+        self.micURLs = includingRecorded(micURLs, track: "mic", ext: "caf")
+        self.sysURLs = includingRecorded(sysURLs, track: "sys", ext: "wav")
+        self.finalURL = finalURL
+        self.micFormatChanged = micFormatChanged
+        self.source = source
+        self.startedAt = startedAt
+        self.estimatedDuration = estimatedDuration
+        self.report = report
+        self.warning = warning
+        self.preserveOriginals = preserveOriginals
+        self.echoReductionEnabled = echoReductionEnabled
+    }
+}
+
+struct RecordingFinalizationResult: Sendable {
+    let url: URL?
+    let report: RecordingCaptureReport
+    let error: String?
 }
 
 // MARK: - 定时节拍器
