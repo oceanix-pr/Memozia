@@ -1058,8 +1058,15 @@ enum LLMService {
 
         let longestSide = max(cgImage.width, cgImage.height)
         let limit = Int(maxImageDimensionForLLM)
-        let mimeType = CGImageSourceGetType(source).flatMap { UTType($0 as String)?.preferredMIMEType }
-        let format = mimeType?.split(separator: "/").last.map(String.init) ?? "png"
+        // 即使系统类型服务不可用，ImageIO 仍能识别截图和关键帧的格式。
+        let format: String
+        switch CGImageSourceGetType(source) as String? {
+        case UTType.jpeg.identifier: format = "jpeg"
+        case UTType.png.identifier: format = "png"
+        case let type?:
+            format = UTType(type)?.preferredMIMEType?.split(separator: "/").last.map(String.init) ?? "png"
+        case nil: format = "png"
+        }
         guard longestSide > limit else { return (imageData, format) }
 
         let scale = CGFloat(limit) / CGFloat(longestSide)

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Synchronization
 import Testing
 
@@ -104,6 +105,52 @@ struct TaskCenterTests {
 
     private func state(of center: TaskCenter, id: UUID) -> TaskCenter.JobState? {
         center.jobs.first { $0.id == id }?.state
+    }
+
+    @Test("重复进度不触发界面刷新，变化时仍通知")
+    func unchangedProgressDoesNotInvalidateJobs() {
+        let center = TaskCenter()
+        let id = center.enqueue(makeJob(folder: "progress", steps: [step(.modelDownload) { .succeeded }]))
+        defer { center.cancel(jobID: id) }
+        center.update(jobID: id, progress: 0.5, detail: "half")
+        let changed = Flag()
+        withObservationTracking {
+            _ = center.jobs
+        } onChange: { changed.set() }
+        center.update(jobID: id, progress: 0.5, detail: "half")
+        center.reportProgress(folderName: "progress", kind: .modelDownload, progress: 0.5)
+        #expect(!changed.value)
+        center.reportProgress(folderName: "progress", kind: .modelDownload, progress: 0.6)
+        #expect(changed.value)
+    }
+
+    @Test("面板只隐藏前台接管的同目录同类任务，读取失败保留上次的待处理和失败项")
+    func panelRetainsLastGoodLedger() {
+        let transcript = BackgroundTaskEntry(kind: .transcription, folderName: "a")
+        let summary = BackgroundTaskEntry(kind: .summary, folderName: "a")
+        let note = BackgroundTaskEntry(kind: .quicknoteSummary, folderName: "a")
+        let other = BackgroundTaskEntry(kind: .summary, folderName: "b")
+        var failed = BackgroundTaskEntry(kind: .summary, folderName: "c")
+        failed.attempt = 3
+        failed.lastFailureCode = .processingFailed
+        let data = BackgroundTaskQueueData(tasks: [transcript, summary, note, other], failedEntries: [failed])
+        let loaded = QueuePanelLedger(.loaded(data))
+        let error = BackgroundTaskQueue.ReadResult.unavailable(.init(reason: "test"))
+        #expect(QueuePanelLedger(error).unavailable)
+        let stale = QueuePanelLedger(error, previous: loaded)
+        #expect(stale.unavailable)
+        #expect(stale.pending == loaded.pending)
+        #expect(stale.failed.first?.attempt == 3)
+        #expect(stale.failed.first?.lastFailureCode == .processingFailed)
+        var job = makeJob(folder: "a", steps: [step(.summary) { .succeeded }])
+        for state in [TaskCenter.JobState.queued, .running, .paused, .failed, .done, .cancelled] {
+            job.state = state
+            let ids = stale.visiblePending(excluding: [job]).map(\.id)
+            let active = [TaskCenter.JobState.queued, .running, .paused].contains(state)
+            #expect(ids == (active ? [transcript.id, note.id, other.id] : data.tasks.map(\.id)))
+        }
+        let recovered = QueuePanelLedger(.loaded(.init()), previous: stale)
+        #expect(!recovered.unavailable && recovered.pending.isEmpty && recovered.failed.isEmpty)
     }
 
     // MARK: - 去重
@@ -346,6 +393,65 @@ struct TaskCenterTests {
         #expect(self.state(of: center, id: id) == .failed)
         hanging.resume()   // 收尾，避免留下悬挂的孤儿
         try await waitUntil(timeout: 5) { center.isResourceClassStopping(.inference) == false }
+    }
+
+    @Test("并行的总结和标题各自释放槽位，最后一个未退出的任务仍阻止清理")
+    func parallelLLMWorkersKeepIndependentLeases() async throws {
+        let center = TaskCenter(stepTimeoutProvider: { _ in 0.1 }, orphanGraceProvider: { 0.05 })
+        let first = HangingGate(), second = HangingGate()
+        let firstExited = Flag()
+        defer { first.resume(); second.resume() }
+        let summary = center.enqueue(makeJob(folder: "summary", steps: [
+            step(.summary) { await first.wait(); firstExited.set(); return .succeeded }
+        ]))
+        let title = center.enqueue(makeJob(folder: "title", steps: [
+            step(.title) { await second.wait(); return .succeeded }
+        ]))
+        try await waitUntil { first.isWaiting && second.isWaiting }
+        try await waitUntil { center.failedJobs.count == 2 && center.isRestartRequired(for: .llm) }
+        #expect(state(of: center, id: summary) == .failed)
+        #expect(state(of: center, id: title) == .failed)
+
+        let other = center.enqueue(makeJob(folder: "other", steps: [step(.todoExtraction) { .succeeded }]))
+        try await waitUntil { state(of: center, id: other) == .done }
+        #expect(center.isResourceClassStopping(.llm))
+        #expect(center.isRestartRequired(for: .llm))
+
+        first.resume()
+        try await waitUntil { firstExited.value }
+        #expect(center.isResourceClassStopping(.llm))
+        second.resume()
+        try await waitUntil { !center.isResourceClassStopping(.llm) }
+        #expect(!center.isRestartRequired(for: .llm))
+    }
+
+    @Test("取消立即保护仍在使用的资源，上一轮宽限期不能影响下一轮")
+    func cancellationKeepsLeaseAndResetsGracePeriod() async throws {
+        let checks = Counter()
+        let center = TaskCenter(orphanGraceProvider: {
+            checks.increment()
+            return checks.count == 1 ? 0.1 : 10
+        })
+        let first = HangingGate(), second = HangingGate()
+        defer { first.resume(); second.resume() }
+        for gate in [first, second] {
+            let id = center.enqueue(makeJob(folder: "same", steps: [
+                step(.transcription) { await gate.wait(); return .succeeded }
+            ]))
+            try await waitUntil { gate.isWaiting }
+            center.cancel(jobID: id)
+            #expect(!center.hasActiveWork)
+            #expect(center.isResourceClassStopping(.inference))
+            try await waitUntil { center.isResourceClassStopping(.inference) }
+            if gate === first {
+                gate.resume()
+                try await waitUntil { !center.isResourceClassStopping(.inference) }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(180))
+        #expect(!center.isRestartRequired(for: .inference))
+        second.resume()
+        try await waitUntil { !center.isResourceClassStopping(.inference) }
     }
 
     // MARK: - 失败码 / 失败时间 / 重试

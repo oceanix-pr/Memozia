@@ -40,3 +40,57 @@ enum TranscriptionInputError: LocalizedError {
         }
     }
 }
+
+/// 每次总结独占一个实例。录音和笔记都用实例身份识别迟到回调，重试保留本次请求的脱敏映射。
+@MainActor
+final class SummaryStreamState {
+    let durable: ForegroundTaskRecord?
+    var scrubMapping: PIIScrubMapping? {
+        didSet { restorer = nil }
+    }
+    private var restorer: PIIScrubService.Restorer?
+    private var text = ""
+    private var reasoning = ""
+    private var lastFlush: CFAbsoluteTime = 0
+    private var lastReasoningFlush: CFAbsoluteTime = 0
+
+    init(durable: ForegroundTaskRecord?) {
+        self.durable = durable
+    }
+
+    /// 返回是否到达展示间隔。始终先追加，切回条目或请求结束时可以读取完整尾块。
+    func appendText(_ token: String, now: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> Bool {
+        text.append(token)
+        guard now - lastFlush >= 0.1 else { return false }
+        lastFlush = now
+        return true
+    }
+
+    func appendReasoning(_ token: String, now: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) -> Bool {
+        reasoning.append(token)
+        guard now - lastReasoningFlush >= 0.3 else { return false }
+        lastReasoningFlush = now
+        return true
+    }
+
+    func reset(throttleFrom now: CFAbsoluteTime? = nil) {
+        text = ""
+        reasoning = ""
+        if let now {
+            lastFlush = now
+            lastReasoningFlush = now
+        }
+    }
+
+    var displayText: String { SummarySources.removingSeekLinks(from: restored(text)) }
+    var displayReasoning: String { restored(reasoning) }
+
+    // 占位符可能跨回调分割，必须在累积的全文中还原。
+    private func restored(_ raw: String) -> String {
+        guard !raw.isEmpty, let scrubMapping, !scrubMapping.isEmpty else { return raw }
+        if let restorer { return restorer.restore(raw) }
+        let prepared = PIIScrubService.Restorer(mapping: scrubMapping)
+        restorer = prepared
+        return prepared.restore(raw)
+    }
+}

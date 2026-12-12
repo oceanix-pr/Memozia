@@ -39,7 +39,7 @@ struct MarkdownTable: Equatable, Sendable {
 
 /// 转写、总结与 PDF 的统一块解析器。不访问数据库或 UI。
 enum TranscriptMarkdownBuilder {
-    /// 取消时返回空结果；只有流式后台任务传入取消检查，常规缓存解析始终完整执行。
+    /// 取消时返回空结果；不需要取消的同步调用方可使用默认值。
     static func parseBlocks(
         _ markdown: String,
         preservesSoftLineBreaks: Bool = false,
@@ -115,10 +115,14 @@ enum TranscriptMarkdownBuilder {
                 flushParagraph()
                 var rows = [header]
                 index += 2
-                while index < lines.count, let cells = tableCells(lines[index]),
-                      !lines[index].trimmingCharacters(in: .whitespaces).isEmpty {
+                while index < lines.count, var cells = tableCells(lines[index]) {
                     if shouldCancel() { return [] }
-                    rows.append(Array((cells + Array(repeating: "", count: header.count)).prefix(header.count)))
+                    if cells.count < header.count {
+                        cells.append(contentsOf: repeatElement("", count: header.count - cells.count))
+                    } else if cells.count > header.count {
+                        cells.removeLast(cells.count - header.count)
+                    }
+                    rows.append(cells)
                     index += 1
                 }
                 blocks.append(.table(MarkdownTable(rows: rows, alignments: alignments)))
@@ -163,22 +167,24 @@ enum TranscriptMarkdownBuilder {
                 index += 1
                 // 缩进的普通续行归入当前列表项，保留嵌套列表/围栏供下一轮处理。
                 var continuation: [String] = []
+                let indent = indentation(raw)
                 while index < lines.count,
-                      indentation(lines[index]) > indentation(raw),
+                      indentation(lines[index]) > indent,
                       !lines[index].trimmingCharacters(in: .whitespaces).isEmpty,
                       listItem(lines[index]) == nil,
                       openingFence(lines[index]) == nil {
+                    if shouldCancel() { return [] }
                     continuation.append(lines[index].trimmingCharacters(in: .whitespaces))
                     index += 1
                 }
                 if !continuation.isEmpty {
                     let extra = joinLines(continuation, preservesSoftLineBreaks: preservesSoftLineBreaks)
                     switch item {
-                    case .bulletItem(let text, let depth, let checked):
-                        let content = joinLine(text, extra, lineBreak: preservesSoftLineBreaks)
+                    case .bulletItem(var content, let depth, let checked):
+                        appendLine(extra, to: &content, lineBreak: preservesSoftLineBreaks)
                         blocks[blocks.count - 1] = .bulletItem(text: content, depth: depth, checked: checked)
-                    case .numberedItem(let number, let text, let depth):
-                        let content = joinLine(text, extra, lineBreak: preservesSoftLineBreaks)
+                    case .numberedItem(let number, var content, let depth):
+                        appendLine(extra, to: &content, lineBreak: preservesSoftLineBreaks)
                         blocks[blocks.count - 1] = .numberedItem(number: number, text: content, depth: depth)
                     default: break
                     }
@@ -242,6 +248,7 @@ enum TranscriptMarkdownBuilder {
 
     /// 外围竖线可省略；转义竖线属于单元格内容，而非列分隔符。
     private static func tableCells(_ line: String) -> [String]? {
+        guard line.utf8.contains(UInt8(ascii: "|")) else { return nil }
         let text = line.trimmingCharacters(in: .whitespaces)
         var cells: [String] = []
         var cell = ""
@@ -325,17 +332,22 @@ enum TranscriptMarkdownBuilder {
             let escapedBreak = raw.reversed().prefix(while: { $0 == "\\" }).count % 2 == 1
             let nextHardBreak = raw.hasSuffix("  ") || escapedBreak
             if escapedBreak { text = String(text.dropLast()) }
-            result = joinLine(result, text, lineBreak: hardBreak || preservesSoftLineBreaks)
+            appendLine(text, to: &result, lineBreak: hardBreak || preservesSoftLineBreaks)
             hardBreak = nextHardBreak
         }
         return result
     }
 
-    private static func joinLine(_ left: String, _ right: String, lineBreak: Bool) -> String {
-        guard let last = left.last else { return right }
-        if lineBreak { return left + "\n" + right }
-        guard let first = right.first else { return left }
-        return left + (last.isCJKLike || first.isCJKLike ? "" : " ") + right
+    /// 原地追加，避免每个软换行都复制整个段落前缀。
+    private static func appendLine(_ text: String, to result: inout String, lineBreak: Bool) {
+        if let last = result.last {
+            if lineBreak {
+                result.append("\n")
+            } else if let first = text.first, !last.isCJKLike, !first.isCJKLike {
+                result.append(" ")
+            }
+        }
+        result.append(text)
     }
 
     /// 片段渲染数据（解密前的最小信息，Sendable 可跨并发域传递）
@@ -347,38 +359,62 @@ enum TranscriptMarkdownBuilder {
         let encryptedText: String
     }
 
-    /// 由片段数据解密并构建转写 Markdown（含解析后的块）。
-    /// 与 AudioRecording.transcriptMarkdown 规则一致：
-    /// 单片段直接返回其文本（编辑后整体即 Markdown），多片段带时间戳与发言人拼接。
-    /// 返回的 markdown 为干净版本（时间行无链接），供复制/编辑使用；
-    /// blocks 由带链接版本解析而来：时间行含 Memozia://seek/<秒> 链接，
-    /// 渲染层复用 AttributedString 既有链接能力实现"点击时间行播放对应录音段"。
-    /// 调用方须保证 segments 已按 startTime 升序传入（主线程侧排序，避免后台线程触碰 SwiftData 模型）。
-    static func build(from segments: [SegmentData]) -> (markdown: String, blocks: [TranscriptBlock]) {
+    /// 只接收已排序的值快照。解析和解密继承视图任务的取消状态。
+    @concurrent
+    static func build(from segments: [AudioRecording.TranscriptSnapshotItem]) async throws -> TranscriptCacheEntry {
+        try Task.checkCancellation()
+        var clean = ""
+        var linked = ""
         if segments.count == 1, let only = segments.first {
-            let text = EncryptionService.decryptSafely(only.encryptedText)
-            return (text, parseBlocks(text))
-        }
-        var cleanParts: [String] = []
-        var linkedParts: [String] = []
-        cleanParts.reserveCapacity(segments.count)
-        linkedParts.reserveCapacity(segments.count)
-        for segment in segments {
-            let text = EncryptionService.decryptSafely(segment.encryptedText)
-            var cleanLine = "**\(segment.timeRange)**"
-            var linkedLine = "[**\(segment.timeRange)**](Memozia://seek/\(segment.startTime))"
-            if let speaker = segment.speaker, !speaker.isEmpty {
-                cleanLine += " · **\(speaker)**"
-                linkedLine += " · **\(speaker)**"
+            // 整篇编辑后只有一个片段，原文已经是 Markdown。
+            clean = EncryptionService.decryptSafely(only.rawText)
+            linked = clean
+        } else {
+            for (index, segment) in segments.enumerated() {
+                try Task.checkCancellation()
+                if index > 0 {
+                    clean += "\n\n---\n\n"
+                    linked += "\n\n---\n\n"
+                }
+                let heading = timeHeading(segment)
+                let body = segmentBody(segment, text: EncryptionService.decryptSafely(segment.rawText))
+                clean += heading
+                clean += body
+                linked += "[\(heading)](Memozia://seek/\(segment.startTime))"
+                linked += body
             }
-            cleanLine += "\n\n\(text)"
-            linkedLine += "\n\n\(text)"
-            cleanParts.append(cleanLine)
-            linkedParts.append(linkedLine)
         }
-        let cleanMarkdown = cleanParts.joined(separator: "\n\n---\n\n")
-        let linkedMarkdown = linkedParts.joined(separator: "\n\n---\n\n")
-        return (cleanMarkdown, parseBlocks(linkedMarkdown))
+        try Task.checkCancellation()
+        let blocks = parseBlocks(linked, shouldCancel: { Task.isCancelled })
+        try Task.checkCancellation()
+        return TranscriptCacheEntry(markdown: clean, blocks: blocks)
+    }
+
+    @concurrent
+    static func search(_ query: String, in segments: [AudioRecording.TranscriptSnapshotItem]) async throws -> [String] {
+        guard !query.isEmpty else { return [] }
+        var matches: [String] = []
+        for segment in segments {
+            try Task.checkCancellation()
+            let text = EncryptionService.decryptSafely(segment.rawText)
+            guard text.localizedCaseInsensitiveContains(query)
+                    || segment.speaker?.localizedCaseInsensitiveContains(query) == true else { continue }
+            let link = "[\(timeHeading(segment))](Memozia://seek/\(segment.startTime))"
+            matches.append(link + segmentBody(segment, text: text))
+        }
+        try Task.checkCancellation()
+        return matches
+    }
+
+    private static func timeHeading(_ segment: AudioRecording.TranscriptSnapshotItem) -> String {
+        let start = segment.startTime.formattedAsDuration(fractionDigits: 1)
+        let end = segment.endTime.formattedAsDuration(fractionDigits: 1)
+        return "**\(start) - \(end)**"
+    }
+
+    private static func segmentBody(_ segment: AudioRecording.TranscriptSnapshotItem, text: String) -> String {
+        if let speaker = segment.speaker, !speaker.isEmpty { return " · **\(speaker)**\n\n\(text)" }
+        return "\n\n\(text)"
     }
 }
 
@@ -388,16 +424,12 @@ struct TranscriptCacheEntry: Sendable {
     let blocks: [TranscriptBlock]
 }
 
-/// 转写渲染缓存（按录音 ID 缓存"解密+拼接+解析"结果）
-///
-/// 切换列表条目时避免重复解密全部片段与重新解析长 Markdown；
-/// 片段发生增删改的写路径须调用 invalidate 使其失效。
-///
-/// 容量控制：旧实现 `entries` 只增不减（仅显式 invalidate），且取值写成
-/// `await store.entries[id]`——跨 actor 边界会先**拷贝整个字典**再取下标，
-/// 每命中一次缓存就复制一次全部已缓存转写。现改为：actor 内按下标取值
-/// + LRU 淘汰（按明文/块字节数计费，超限逐出最旧）。
+/// 每条录音只缓存一份。磁盘对账也会修改转写时间，不依赖某个窗口的 ViewModel。
 enum TranscriptCache {
+    struct Key: Equatable, Sendable {
+        let recordingID: UUID
+        let modifiedAt: Date?
+    }
 
     private actor Store {
         /// 明文总缓存上限（约 64MB）：长会议转写单条可达几 MB，无上限时
@@ -407,6 +439,7 @@ enum TranscriptCache {
         static let countLimit = 24
 
         private struct Slot {
+            let modifiedAt: Date?
             let entry: TranscriptCacheEntry
             let cost: Int
             var usedAt: UInt64
@@ -416,21 +449,23 @@ enum TranscriptCache {
         private var totalCost = 0
         private var clock: UInt64 = 0
 
-        /// 按下标在 actor 内取值（不再把整字典拷给调用方）并刷新 LRU 时戳
-        func entry(for id: UUID) -> TranscriptCacheEntry? {
-            guard let slot = slots[id] else { return nil }
+        func entry(for key: Key) -> TranscriptCacheEntry? {
+            guard var slot = slots[key.recordingID], slot.modifiedAt == key.modifiedAt else { return nil }
             clock += 1
-            slots[id] = Slot(entry: slot.entry, cost: slot.cost, usedAt: clock)
+            slot.usedAt = clock
+            slots[key.recordingID] = slot
             return slot.entry
         }
 
-        func insert(_ entry: TranscriptCacheEntry, for id: UUID) {
-            clock += 1
+        func insert(_ entry: TranscriptCacheEntry, for key: Key) {
+            guard !Task.isCancelled else { return }
             let cost = Self.estimateCost(of: entry)
-            if let old = slots.removeValue(forKey: id) {
+            guard !Task.isCancelled else { return }
+            clock += 1
+            let slot = Slot(modifiedAt: key.modifiedAt, entry: entry, cost: cost, usedAt: clock)
+            if let old = slots.updateValue(slot, forKey: key.recordingID) {
                 totalCost -= old.cost
             }
-            slots[id] = Slot(entry: entry, cost: cost, usedAt: clock)
             totalCost += cost
             evictIfNeeded()
         }
@@ -462,12 +497,12 @@ enum TranscriptCache {
 
     private static let store = Store()
 
-    static func entry(for recordingID: UUID) async -> TranscriptCacheEntry? {
-        await store.entry(for: recordingID)
+    static func entry(for key: Key) async -> TranscriptCacheEntry? {
+        await store.entry(for: key)
     }
 
-    static func insert(entry: TranscriptCacheEntry, for recordingID: UUID) async {
-        await store.insert(entry, for: recordingID)
+    static func insert(entry: TranscriptCacheEntry, for key: Key) async {
+        await store.insert(entry, for: key)
     }
 
     /// 写路径失效入口（转写完成/片段编辑/撤销/声纹改名等）

@@ -246,11 +246,11 @@ Memozia --calibrate-diarization <音频路径> [阈值|centroid[:阈值]|refine]
 
 原始碼：[TranscriptCache.swift](../../../Memozia/Services/TranscriptCache.swift)
 
-按錄音 ID 快取"**解密 + 拼接 + Markdown 解析**"後的結果（`SegmentData`：Markdown 文字 + 塊結構），避免每次開啟詳情頁重複解密全量片段。
+`TranscriptView` 從 `AudioRecording.transcriptSnapshot` 取得按時間排序的片段快照，供背景渲染和搜尋共用。`TranscriptCacheEntry` 儲存供複製和編輯使用的 Markdown 原文，以及含播放連結的顯示區塊。工作取消或轉寫版本變更時，檢視會捨棄過期結果。
 
 | 方法 | 職責 |
 |------|------|
-| 快取讀寫 | key = 錄音 ID；命中直接返回結構化資料 |
+| 快取讀寫 | 每個錄音 ID 只保留一份結果，讀取時核對 `transcriptModifiedAt`，避免磁碟對帳後重用舊內容 |
 | `invalidate` | 編輯片段/重新轉寫後失效；TranscriptView 用 `transcriptVersion` 計數驅動快取重建 |
 
 快取已有 LRU：當前代價上限 64MB、條目上限 24，並至少保留一條；閾值以 `TranscriptCache.Store` 實現為準。編輯/重轉寫必須失效快取。

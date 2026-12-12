@@ -37,95 +37,142 @@ struct QueueToolbarButton: View {
 
     /// 图标语义：有失败任务优先显示警示（收起状态也能看出「有东西失败了」），否则按是否有在跑的任务区分
     private var iconName: String {
-        if !center.failedJobs.isEmpty { return "exclamationmark.triangle.fill" }
+        if center.jobs.contains(where: { $0.state == .failed }) { return "exclamationmark.triangle.fill" }
         return center.hasActiveWork ? "square.stack.fill" : "square.stack"
     }
 }
 
 // MARK: - 队列面板
 
+/// 只保留面板和诊断用到的字段，配置快照留在后台。相同结果不触发列表刷新。
+struct QueuePanelLedger: Equatable, Sendable {
+    struct Row: Equatable, Sendable, Identifiable {
+        let id: UUID
+        let kind: BackgroundTaskKind
+        let folderName: String
+        let attempt: Int?
+        let lastFailureCode: BackgroundTaskFailureCode?
+
+        init(_ entry: BackgroundTaskEntry) {
+            id = entry.id
+            kind = entry.kind
+            folderName = entry.folderName
+            attempt = entry.attempt
+            lastFailureCode = entry.lastFailureCode
+        }
+    }
+
+    let pending: [Row]
+    let failed: [Row]
+    let unavailable: Bool
+
+    init(_ result: BackgroundTaskQueue.ReadResult, previous: Self? = nil) {
+        switch result {
+        case .loaded(let data):
+            pending = data.tasks.sorted { $0.enqueuedAt < $1.enqueuedAt }.map(Row.init)
+            failed = data.failedEntries.map(Row.init)
+            unavailable = false
+        case .unavailable:
+            pending = previous?.pending ?? []
+            failed = previous?.failed ?? []
+            unavailable = true
+        }
+    }
+
+    @concurrent
+    static func changes(since previous: Self?) async -> Self? {
+        guard !Task.isCancelled else { return nil }
+        let next = Self(BackgroundTaskQueue.readResult(), previous: previous)
+        return next == previous ? nil : next
+    }
+
+    /// 只隐藏前台已接管的同目录、同种类任务。快捷笔记总结沿用独立的展示规则。
+    @MainActor
+    func visiblePending(excluding jobs: [TaskCenter.Job]) -> [Row] {
+        guard !pending.isEmpty, !jobs.isEmpty else { return pending }
+        var transcriptions = Set<String>()
+        var summaries = Set<String>()
+        for job in jobs where job.state == .running || job.state == .paused || job.state == .queued {
+            for step in job.steps {
+                switch step.kind {
+                case .transcription: transcriptions.insert(job.folderName)
+                case .summary: summaries.insert(job.folderName)
+                default: break
+                }
+            }
+        }
+        return pending.filter { entry in
+            switch entry.kind {
+            case .transcription: !transcriptions.contains(entry.folderName)
+            case .summary: !summaries.contains(entry.folderName)
+            case .quicknoteSummary: true
+            }
+        }
+    }
+}
+
 /// 队列面板：分区展示「处理中」（可暂停/取消）、「排队中」（可取消）与「最近失败」（可重试/定位）。
 struct QueuePanelView: View {
     private let center = TaskCenter.shared
     @Environment(\.modelContext) private var modelContext
 
-    /// 持久账本快照：关应用后仍会由后台进程续跑的任务与失败区（NX-1）。
-    /// 队列文件很小，面板打开期间按固定间隔读取即可，不需要额外持久化层。
-    @State private var durableTasks: [BackgroundTaskEntry] = []
-    @State private var failedTasks: [BackgroundTaskEntry] = []
+    @State private var ledger: QueuePanelLedger?
+    @State private var refreshRevision = 0
 
     var body: some View {
+        let running = center.runningJobs
+        let queued = center.queuedJobs
+        let failed = center.failedJobs
+        let pending = ledger?.visiblePending(excluding: center.jobs) ?? []
+        let failures = ledger?.failed ?? []
+        let empty = running.isEmpty && queued.isEmpty && failed.isEmpty && pending.isEmpty && failures.isEmpty
+
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
-            if center.runningJobs.isEmpty && center.queuedJobs.isEmpty && center.failedJobs.isEmpty
-                && visibleDurableTasks.isEmpty && failedTasks.isEmpty {
+            if ledger?.unavailable == true {
+                Label("读取本地数据失败，稍后会自动重试。", systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+            }
+            if empty, ledger == nil {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if empty, ledger?.unavailable == false {
                 emptyState
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if !center.runningJobs.isEmpty {
-                            section(title: String(localized: "处理中"), jobs: center.runningJobs, showsControls: true)
+                        if !running.isEmpty {
+                            section(title: String(localized: "处理中"), jobs: running, showsControls: true)
                         }
-                        if !center.queuedJobs.isEmpty {
-                            section(title: String(localized: "排队中"), jobs: center.queuedJobs, showsControls: false)
+                        if !queued.isEmpty {
+                            section(title: String(localized: "排队中"), jobs: queued, showsControls: false)
                         }
-                        if !center.failedJobs.isEmpty {
-                            failureSection(center.failedJobs)
-                        }
-                        if !visibleDurableTasks.isEmpty {
-                            durableSection
-                        }
-                        if !failedTasks.isEmpty {
-                            durableFailedSection
-                        }
+                        if !failed.isEmpty { failureSection(failed) }
+                        if !pending.isEmpty { durableSection(pending) }
+                        if !failures.isEmpty { durableFailedSection(failures) }
                     }
                     .padding(14)
                 }
             }
         }
         .frame(width: 400, height: 440)
-        .task { await refreshLoop() }
+        .task(id: refreshRevision) { [refreshRevision] in
+            await refreshLoop(revision: refreshRevision)
+        }
     }
 
     // MARK: 持久账本
 
-    /// 面板打开期间轮询持久账本（文件小、间隔足够）
-    private func refreshLoop() async {
+    private func refreshLoop(revision: Int) async {
         while !Task.isCancelled {
-            refreshDurable()
-            try? await Task.sleep(for: .milliseconds(1500))
-        }
-    }
-
-    private func refreshDurable() {
-        let data = BackgroundTaskQueue.loadFromDisk()
-        durableTasks = data.tasks.sorted { $0.enqueuedAt < $1.enqueuedAt }
-        failedTasks = data.failedEntries
-    }
-
-    /// 账本条目要等任务结束（完成/失败/取消）才出队，而用户发起任务时就会入队，
-    /// 因此「前台正在跑/排队」的这段时间里，同一份任务必然同时存在于内存 Job 与账本两处。
-    /// 面板按分区渲染就会把同一目标画成两行，这里把已被前台 Job 接管的条目滤掉。
-    private var visibleDurableTasks: [BackgroundTaskEntry] {
-        let foreground = center.runningJobs + center.queuedJobs
-        return durableTasks.filter { !isHandledByForegroundJob($0, in: foreground) }
-    }
-
-    /// 账本条目是否已有对应的前台 Job 步骤（快捷笔记总结只在笔记内展示，不建前台 Job）
-    private func isHandledByForegroundJob(
-        _ entry: BackgroundTaskEntry,
-        in jobs: [TaskCenter.Job]
-    ) -> Bool {
-        let stepKind: TaskKind?
-        switch entry.kind {
-        case .transcription:    stepKind = .transcription
-        case .summary:          stepKind = .summary
-        case .quicknoteSummary: stepKind = nil
-        }
-        guard let stepKind else { return false }
-        return jobs.contains { job in
-            job.folderName == entry.folderName && job.steps.contains { $0.kind == stepKind }
+            let changes = await QueuePanelLedger.changes(since: ledger)
+            // 重试或丢弃后，旧轮询即使迟到也不能把操作前的快照写回来。
+            guard !Task.isCancelled, revision == refreshRevision else { return }
+            if let changes { ledger = changes }
+            do { try await Task.sleep(for: .milliseconds(1500)) }
+            catch { return }
         }
     }
 
@@ -136,25 +183,25 @@ struct QueuePanelView: View {
     }
 
     /// 失败任务的诊断串（稳定标识 + 失败码，非本地化，供粘贴到反馈）
-    private func diagnosticText(for entry: BackgroundTaskEntry) -> String {
+    private func diagnosticText(for entry: QueuePanelLedger.Row) -> String {
         var parts = ["kind=\(entry.kind.rawValue)", "folder=\(entry.folderName)", "id=\(entry.id.uuidString)"]
         if let code = entry.lastFailureCode { parts.append("code=\(code.rawValue)") }
         if let attempt = entry.attempt { parts.append("attempt=\(attempt)") }
         return parts.joined(separator: " ")
     }
 
-    private var durableSection: some View {
+    private func durableSection(_ pending: [QueuePanelLedger.Row]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("待续跑的任务")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-            ForEach(visibleDurableTasks) { entry in
+            ForEach(pending) { entry in
                 durableRow(entry)
             }
         }
     }
 
-    private func durableRow(_ entry: BackgroundTaskEntry) -> some View {
+    private func durableRow(_ entry: QueuePanelLedger.Row) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: "clock.arrow.circlepath")
@@ -188,7 +235,7 @@ struct QueuePanelView: View {
         .background(.quaternary.opacity(0.25), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private var durableFailedSection: some View {
+    private func durableFailedSection(_ failedTasks: [QueuePanelLedger.Row]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("失败任务")
                 .font(.subheadline.weight(.semibold))
@@ -199,7 +246,7 @@ struct QueuePanelView: View {
         }
     }
 
-    private func durableFailedRow(_ entry: BackgroundTaskEntry) -> some View {
+    private func durableFailedRow(_ entry: QueuePanelLedger.Row) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 Image(systemName: "xmark.octagon.fill")
@@ -223,7 +270,7 @@ struct QueuePanelView: View {
             HStack(spacing: 6) {
                 Button(String(localized: "重试")) {
                     if BackgroundTaskQueue.retryFailedEntry(id: entry.id) {
-                        refreshDurable()
+                        refreshRevision += 1
                         triggerDrainIfIdle()
                     }
                 }
@@ -232,7 +279,7 @@ struct QueuePanelView: View {
 
                 Button(String(localized: "丢弃")) {
                     if BackgroundTaskQueue.discardFailedEntry(id: entry.id) {
-                        refreshDurable()
+                        refreshRevision += 1
                     }
                 }
                 .buttonStyle(.bordered)

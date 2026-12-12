@@ -97,37 +97,39 @@ struct PIITextInput: Sendable {
 final class PIIRestoringStream: @unchecked Sendable {
     private let lock = NSLock()
     private var pending = ""
-    private let mapping: PIIScrubMapping
+    private let restorer: PIIScrubService.Restorer
     private let emit: @Sendable (String) -> Void
 
     init(mapping: PIIScrubMapping, emit: @escaping @Sendable (String) -> Void) {
-        self.mapping = mapping
+        self.restorer = PIIScrubService.Restorer(mapping: mapping)
         self.emit = emit
     }
 
     func append(_ token: String) {
         lock.lock()
         defer { lock.unlock() }
+        guard !restorer.mapping.isEmpty else {
+            if !token.isEmpty { emit(token) }
+            return
+        }
         pending += token
         var boundary = pending.endIndex
-        if !mapping.isEmpty, let opening = pending.lastIndex(where: { $0 == "[" || $0 == "［" }),
+        if let opening = pending.lastIndex(where: { $0 == "[" || $0 == "［" }),
            !pending[opening...].contains(where: { $0 == "]" || $0 == "］" }) {
             boundary = opening
         }
-        if !mapping.isEmpty {
-            while boundary > pending.startIndex, pending[pending.index(before: boundary)] == "\\" {
-                boundary = pending.index(before: boundary)
-            }
+        while boundary > pending.startIndex, pending[pending.index(before: boundary)] == "\\" {
+            boundary = pending.index(before: boundary)
         }
         let ready = String(pending[..<boundary])
         pending.removeSubrange(..<boundary)
-        if !ready.isEmpty { emit(PIIScrubService.restore(ready, mapping: mapping)) }
+        if !ready.isEmpty { emit(restorer.restore(ready)) }
     }
 
     func finish() {
         lock.lock()
         defer { lock.unlock() }
-        if !pending.isEmpty { emit(PIIScrubService.restore(pending, mapping: mapping)) }
+        if !pending.isEmpty { emit(restorer.restore(pending)) }
         pending = ""
     }
 
@@ -248,27 +250,38 @@ enum PIIScrubService {
     /// Markdown 转义 \\[人名1] 及单侧转义），转义反斜杠随匹配一并消费。
     static func restore(_ text: String, mapping: PIIScrubMapping) -> String {
         guard !mapping.isEmpty, !text.isEmpty else { return text }
+        return Restorer(mapping: mapping).restore(text)
+    }
 
-        let (pattern, lookup) = combinedRestorePattern(for: mapping)
-        guard !lookup.isEmpty, let regex = cachedRegex(pattern: pattern) else {
-            // 正则构建失败等极端情况：退化为逐对精确替换（token 长度降序，
-            // 防止 [人名1] 误伤 [人名10]）
-            return exactRestoreFallback(text, mapping: mapping)
+    /// 同一次请求的分片和字段复用查找表。只共享正则，含原文的映射始终由请求持有。
+    struct Restorer: Sendable {
+        let mapping: PIIScrubMapping
+        private let lookup: [String: String]
+        private let regex: NSRegularExpression?
+
+        init(mapping: PIIScrubMapping) {
+            self.mapping = mapping
+            let (pattern, lookup) = combinedRestorePattern(for: mapping)
+            self.lookup = lookup
+            regex = lookup.isEmpty ? nil : cachedRegex(pattern: pattern)
         }
 
-        let ns = text as NSString
-        let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
-        guard !matches.isEmpty else { return text }
+        func restore(_ text: String) -> String {
+            guard !mapping.isEmpty, !text.isEmpty else { return text }
+            guard let regex else { return exactRestoreFallback(text, mapping: mapping) }
+            let ns = text as NSString
+            let matches = regex.matches(in: text, range: NSRange(location: 0, length: ns.length))
+            guard !matches.isEmpty else { return text }
 
-        let mutable = NSMutableString(string: text)
-        // 从后往前替换，避免 range 偏移；原文直接写入（不再经替换模板语法），
-        // 顺带消除原文含 $ 或 \ 时被当作模板语法的隐患
-        for match in matches.reversed() {
-            let matched = ns.substring(with: match.range)
-            guard let key = restoreLookupKey(matched), let original = lookup[key] else { continue }
-            mutable.replaceCharacters(in: match.range, with: original)
+            let mutable = NSMutableString(string: text)
+            // 逆序按原文替换，避免范围偏移和替换模板对 $、\ 的解释。
+            for match in matches.reversed() {
+                let matched = ns.substring(with: match.range)
+                guard let key = restoreLookupKey(matched), let original = lookup[key] else { continue }
+                mutable.replaceCharacters(in: match.range, with: original)
+            }
+            return mutable as String
         }
-        return mutable as String
     }
 
     /// 合并还原正则 + 「匹配文本 → 原文」查找表。
@@ -343,13 +356,14 @@ enum PIIScrubService {
     /// 还原待办文档中的所有文本字段
     static func restore(_ document: TodoDocument, mapping: PIIScrubMapping) -> TodoDocument {
         guard !mapping.isEmpty else { return document }
+        let restorer = Restorer(mapping: mapping)
         var restored = document
         restored.items = document.items.map { item in
             var copy = item
-            copy.title = restore(item.title, mapping: mapping)
-            copy.notes = item.notes.map { restore($0, mapping: mapping) }
-            copy.evidenceQuote = item.evidenceQuote.map { restore($0, mapping: mapping) }
-            copy.owner = item.owner.map { restore($0, mapping: mapping) }
+            copy.title = restorer.restore(item.title)
+            copy.notes = item.notes.map(restorer.restore)
+            copy.evidenceQuote = item.evidenceQuote.map(restorer.restore)
+            copy.owner = item.owner.map(restorer.restore)
             return copy
         }
         return restored

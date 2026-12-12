@@ -86,6 +86,30 @@ struct EntryMirrorStoreTests {
         await store.flush(timeout: .seconds(1))
     }
 
+    @Test("取消调用方不提前结束退出等待，也不取消正在落盘的镜像")
+    func cancelledFlushStillWaitsForWriter() async throws {
+        let dir = try makeDirectory("MemoziaCancelledFlush")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let gate = DispatchSemaphore(value: 0)
+        let store = EntryMirrorStore { _, _ in
+            _ = gate.wait(timeout: .now() + 2)
+        }
+        store.submit("内容", kind: .summary, folderName: "20260920090201",
+                     to: dir.appendingPathComponent("summary.md"))
+        let start = ContinuousClock.now
+        let waiting = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await store.flush(timeout: .milliseconds(80))
+        }
+        let result = await waiting.value
+        let elapsed = start.duration(to: .now)
+        gate.signal()
+        #expect(elapsed >= .milliseconds(60) && elapsed < .seconds(1))
+        #expect(result.remaining == ["summary/20260920090201"])
+        let finished = await store.flush(timeout: .seconds(2))
+        #expect(finished.isComplete && finished.succeeded == 1)
+    }
+
     @Test("writeNow 对阻塞文件系统有界返回且不把迟到结果长期留存")
     func testWriteNowTimesOutForBlockedWriter() async {
         let gate = DispatchSemaphore(value: 0)

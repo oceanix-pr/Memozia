@@ -63,6 +63,11 @@ final class ForegroundTaskRecord {
         Self.activeIDs.insert(id)
     }
 
+    isolated deinit {
+        // 窗口可能在任务启动前释放。只撤销前台占用，保留磁盘条目和原有重试次数。
+        if let id { Self.activeIDs.remove(id) }
+    }
+
     func finish(_ outcome: TaskCenter.StepOutcome) {
         guard let id else { return }
         Self.activeIDs.remove(id)

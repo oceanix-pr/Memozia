@@ -184541,6 +184541,7 @@
       }
     },
     "跟随设置（%@）" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

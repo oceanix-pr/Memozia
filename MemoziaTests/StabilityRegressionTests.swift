@@ -142,9 +142,10 @@ struct StabilityRegressionTests {
 
     /// 已取消的调用方不得占门：这是最容易写错的一处——先占门再检查取消会抛错退出，
     /// 但门已被占下且无人释放，整条队列从此永久锁死。
-    @Test func cancelledAcquirerBeforeEnteringDoesNotOccupyGate() async throws {
+    @MainActor @Test func cancelledAcquirerBeforeEnteringDoesNotOccupyGate() async throws {
         let gate = CancellableGate()
-        let preCancelled = Task {
+        // 同一 actor 在首次挂起前不会运行子任务，确保测试的确从「已取消」开始。
+        let preCancelled = Task { @MainActor in
             try await gate.acquire()
             await gate.release()
         }
@@ -619,6 +620,31 @@ struct StabilityRegressionTests {
         #expect(result[folder] == cached)
     }
 
+    @Test func todoScansRetainInterruptedFullAndIncrementalWork() {
+        var request = TodoScanRequest()
+        let initial = request.revision
+        request.enqueue(folder: "A")
+        #expect(request.requiresFullScan)
+        let accepted = request.finish(revision: initial)
+        #expect(!accepted)
+        #expect(request.changedFolders == ["A"])
+        let current = request.revision
+        let completed = request.finish(revision: current)
+        #expect(completed)
+
+        request.enqueue(folder: "A")
+        let first = request.revision
+        request.enqueue(folder: "B")
+        request.enqueue(folder: "A")
+        #expect(!request.requiresFullScan)
+        #expect(request.changedFolders == ["A", "B"])
+        let stale = request.finish(revision: first)
+        #expect(!stale)
+        request.enqueue()
+        #expect(request.requiresFullScan)
+        #expect(request.changedFolders == ["A", "B"])
+    }
+
     /// NX-3：带 folderName 的待办通知只重算目标条目，其余条目复用缓存（省掉全库逐个 stat）
     @Test func todoReconcileOneTouchesOnlyTargetFolder() {
         let target = "Memozia-reconcile-one-\(UUID().uuidString)"
@@ -628,18 +654,24 @@ struct StabilityRegressionTests {
         let previous = [target: stale, other: keep]
 
         // 目标目录没有 todos.json → 仅移除该键，其余条目原样保留
-        let removed = TodoCountIndex.reconcileOne(previous: previous, folderName: target)
+        let removed = TodoCountIndex.reconcileChanges(previous: previous, folders: [target])
         #expect(removed[target] == nil)
         #expect(removed[other] == keep)
 
+        // 两条通知合并后，两份过时的计数都应清掉。全库对账也要强制重读显式变更的目录。
+        let both = TodoCountIndex.reconcileChanges(previous: previous, folders: [target, other])
+        #expect(both.isEmpty)
+        let full = TodoCountIndex.reconcile(previous: previous, folders: [target, other], refreshing: [target])
+        #expect(full == [other: keep])
+
         // 不在缓存里的文件夹名且无文件：previous 保持不变
-        let untouched = TodoCountIndex.reconcileOne(
-            previous: previous, folderName: "Memozia-absent-\(UUID().uuidString)"
+        let untouched = TodoCountIndex.reconcileChanges(
+            previous: previous, folders: ["Memozia-absent-\(UUID().uuidString)"]
         )
         #expect(untouched == previous)
 
         // 空文件夹名：原样返回，不触发任何变更
-        #expect(TodoCountIndex.reconcileOne(previous: previous, folderName: "") == previous)
+        #expect(TodoCountIndex.reconcileChanges(previous: previous, folders: [""]) == previous)
     }
 
     /// NX-3：待办变更通知携带文件夹名；不带时接收方退回全量对账

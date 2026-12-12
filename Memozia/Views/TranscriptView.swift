@@ -31,46 +31,28 @@ struct TranscriptView: View {
     @State private var isEditing = false
     @State private var editDraft = ""
     @State private var showVoiceprintSheet = false
-    /// 预解析的转写块（缓存命中或后台构建完成后上屏）
-    @State private var transcriptBlocks: [TranscriptBlock]?
-    /// 后台构建的 Markdown 原文（供编辑入口使用，避免再次全量解密）
-    @State private var transcriptMarkdownText = ""
-    @State private var isBuildingTranscript = false
-
-    /// 渲染记忆（引用类型 + @State：跨 body 求值存活，内部不参与 Observation）。
-    ///
-    /// 旧写法这些结果都是无记忆的计算属性：一次 body 至少访问 `sortedSegments`
-    /// 5 次、`matchedSegments` 4 次，每次都重排整篇片段并对每段做
-    /// `decryptedText` + `localizedCaseInsensitiveContains`；搜索框又没有防抖，
-    /// 每敲一个字符就把整篇转写重排+重解密+全量扫描一遍。
+    @State private var transcript: TranscriptCacheEntry?
     @State private var memo = TranscriptRenderMemo()
-
-    /// 防抖后的搜索词（真正参与匹配；输入框仍即时回显 searchText）
     @State private var debouncedSearchText = ""
+    @State private var matchedSegments: [String] = []
 
     /// 录音的音频文件是否存在（不存在时禁用转写）。
     /// 旧实现是 body 里的 `FileManager.fileExists`（还会在 folderURL 内再 stat 一次），
     /// 现由 `.task(id:)` 查一次写入状态。
     @State private var audioFileExists = true
 
-    private var sortKey: String { "\(recording.id)-v\(transcriptVersion)" }
-
-    private var sortedSegments: [TranscriptSegment] {
-        memo.sortedSegments(segments: recording.segments, key: sortKey)
+    private struct SearchKey: Equatable {
+        let render: TranscriptRenderMemo.Key
+        let query: String
     }
 
-    /// 搜索命中的片段（正文或发言人匹配，大小写不敏感；结果按 key 记忆）
-    private var matchedSegments: [TranscriptSegment] {
-        memo.matchedSegments(
-            segments: sortedSegments,
-            search: debouncedSearchText,
-            key: "\(sortKey)-#\(debouncedSearchText)"
-        )
+    private var renderKey: TranscriptRenderMemo.Key {
+        .init(cache: .init(recordingID: recording.id, modifiedAt: recording.transcriptModifiedAt),
+              version: transcriptVersion)
     }
 
-    /// 录音中已标注的不同说话人（去重，保持首次出现顺序；结果按 key 记忆）
-    private var distinctSpeakers: [String] {
-        memo.distinctSpeakers(segments: sortedSegments, key: sortKey)
+    private var snapshot: TranscriptRenderMemo.Snapshot {
+        memo.snapshot(for: recording, key: renderKey)
     }
 
     var body: some View {
@@ -87,7 +69,7 @@ struct TranscriptView: View {
             case .processing:
                 processingView
             case .completed:
-                if sortedSegments.isEmpty {
+                if snapshot.segments.isEmpty {
                     ContentUnavailableView(
                         "转写为空",
                         systemImage: "text.bubble",
@@ -165,7 +147,8 @@ struct TranscriptView: View {
     // MARK: - 转写内容
 
     private var transcriptContent: some View {
-        VStack(spacing: 0) {
+        let key = renderKey
+        return VStack(spacing: 0) {
             // 内容区域：编辑态不用 ScrollView 包裹——TextEditor 自带内建滚动，
             // 外层再套会把编辑框撑到内容高度无限下延；阅读态保持 ScrollView 懒加载
             if isEditing {
@@ -188,56 +171,43 @@ struct TranscriptView: View {
             // 底部操作栏（与 SummaryView 一致）
             bottomActionBar
         }
-        // 切换录音/片段变更时重建转写块：缓存命中即显，未命中后台解密+解析
-        .task(id: "\(recording.id)-v\(transcriptVersion)") {
-            transcriptBlocks = nil
-            transcriptMarkdownText = ""
+        .task(id: key) {
+            guard !Task.isCancelled else { return }
+            transcript = nil
+            matchedSegments = []
+            debouncedSearchText = ""
             audioFileExists = FileManager.default.fileExists(atPath: recording.fileURL.path)
-            await loadTranscriptBlocks()
+            await loadTranscript(for: key)
         }
         .onChange(of: recording.audioRemovedAt) { _, _ in
             audioFileExists = FileManager.default.fileExists(atPath: recording.fileURL.path)
         }
-        // 搜索防抖：与列表页一致的 300ms 窗口，避免逐字符触发整篇匹配扫描
-        .task(id: searchText) {
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
-            debouncedSearchText = searchText
+        .task(id: SearchKey(render: key, query: searchText)) {
+            let query = searchText
+            do {
+                try await Task.sleep(for: .milliseconds(300))
+                guard key == renderKey else { return }
+                let matches = try await TranscriptMarkdownBuilder.search(query, in: snapshot.segments)
+                guard !Task.isCancelled, key == renderKey, query == searchText else { return }
+                currentMatchIndex = 0
+                matchedSegments = matches
+                debouncedSearchText = query
+            } catch { /* 搜索只会因取消而中止。 */ }
         }
     }
 
-    /// 加载转写块：优先读缓存，未命中时主线程快照后后台解密构建
-    private func loadTranscriptBlocks() async {
-        if let entry = await TranscriptCache.entry(for: recording.id) {
-            transcriptBlocks = entry.blocks
-            transcriptMarkdownText = entry.markdown
+    private func loadTranscript(for key: TranscriptRenderMemo.Key) async {
+        let cached = await TranscriptCache.entry(for: key.cache)
+        guard !Task.isCancelled, key == renderKey else { return }
+        if let cached {
+            transcript = cached
             return
         }
-        isBuildingTranscript = true
-        defer { isBuildingTranscript = false }
-        // 主线程快照（SwiftData 模型只在主 Actor 触碰），重活丢到后台
-        let datas: [TranscriptMarkdownBuilder.SegmentData] = sortedSegments.map {
-            TranscriptMarkdownBuilder.SegmentData(
-                timeRange: $0.formattedTimeRange,
-                startTime: $0.startTime,
-                speaker: $0.speaker,
-                encryptedText: $0.text
-            )
-        }
-        guard !datas.isEmpty else {
-            transcriptBlocks = []
-            return
-        }
-        let recordingID = recording.id
-        let built = await Task.detached(priority: .userInitiated) {
-            TranscriptMarkdownBuilder.build(from: datas)
-        }.value
-        await TranscriptCache.insert(
-            entry: TranscriptCacheEntry(markdown: built.markdown, blocks: built.blocks),
-            for: recordingID
-        )
-        transcriptBlocks = built.blocks
-        transcriptMarkdownText = built.markdown
+        guard let built = try? await TranscriptMarkdownBuilder.build(from: snapshot.segments),
+              !Task.isCancelled, key == renderKey else { return }
+        await TranscriptCache.insert(entry: built, for: key.cache)
+        guard !Task.isCancelled, key == renderKey else { return }
+        transcript = built
     }
 
     // MARK: - Markdown 显示
@@ -246,7 +216,7 @@ struct TranscriptView: View {
         VStack(alignment: .leading, spacing: 12) {
             // 段数信息
             HStack(spacing: 8) {
-                Text("共 \(sortedSegments.count) 段")
+                Text("共 \(snapshot.segments.count) 段")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 if !debouncedSearchText.isEmpty {
@@ -265,9 +235,9 @@ struct TranscriptView: View {
             // 分支条件用防抖词：与 matchedSegments 的输入保持一致，
             // 否则防抖窗口内会出现"搜索词非空但匹配结果为空"的假"无匹配"闪烁
             if debouncedSearchText.isEmpty {
-                if let blocks = transcriptBlocks {
+                if let blocks = transcript?.blocks {
                     MarkdownView(markdown: "", blocks: blocks)
-                } else if isBuildingTranscript {
+                } else {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)
@@ -286,12 +256,13 @@ struct TranscriptView: View {
                     .padding(.vertical, 40)
             } else {
                 // 搜索结果：逐段渲染 + 匹配字符高亮 + 可滚动定位到当前匹配段
+                let matches = matchedSegments
                 ScrollViewReader { proxy in
                     LazyVStack(alignment: .leading, spacing: 24) {
-                        ForEach(Array(matchedSegments.enumerated()), id: \.offset) { index, segment in
+                        ForEach(matches.indices, id: \.self) { index in
                             MarkdownView(
-                                markdown: matchMarkdown(for: segment),
-                                highlightText: searchText,
+                                markdown: matches[index],
+                                highlightText: debouncedSearchText,
                                 // 当前定位段用橙色区分，其余匹配为黄色
                                 highlightColor: index == currentMatchIndex ? .orange : .yellow
                             )
@@ -303,11 +274,7 @@ struct TranscriptView: View {
                             proxy.scrollTo("match-\(newValue)", anchor: .center)
                         }
                     }
-                    .onChange(of: searchText) { _, _ in
-                        // 注意：不要把 debouncedSearchText 在这里同步赋值，那等于取消防抖；
-                        // 防抖词只由 .task(id: searchText) 在 300ms 窗口后写入
-                        // 搜索词变化：重置定位并滚回首个匹配
-                        currentMatchIndex = 0
+                    .onChange(of: debouncedSearchText) { _, _ in
                         withAnimation(reduceMotion ? nil : .default) {
                             proxy.scrollTo("match-0", anchor: .center)
                         }
@@ -315,16 +282,6 @@ struct TranscriptView: View {
                 }
             }
         }
-    }
-
-    /// 搜索结果中单个匹配段的 Markdown（时间行带点击播放链接，与主渲染路径一致）
-    private func matchMarkdown(for segment: TranscriptSegment) -> String {
-        var line = "[**\(segment.formattedTimeRange)**](Memozia://seek/\(segment.startTime))"
-        if let speaker = segment.speaker, !speaker.isEmpty {
-            line += " · **\(speaker)**"
-        }
-        line += "\n\n\(segment.decryptedText)"
-        return line
     }
 
     // MARK: - 编辑模式
@@ -465,7 +422,7 @@ struct TranscriptView: View {
             transcribeActionButton
 
             // 声纹标记：仅在有说话人标注且提供了回调时显示
-            if onMarkVoiceprint != nil && !distinctSpeakers.isEmpty {
+            if onMarkVoiceprint != nil && snapshot.hasSpeakers {
                 Button {
                     showVoiceprintSheet = true
                 } label: {
@@ -478,9 +435,7 @@ struct TranscriptView: View {
             Button {
                 // 与编辑按钮一致：复制带说话人与时间段的 Markdown（优先用已构建结果，
                 // 避免点击时再次全量解密）
-                copyToClipboard(transcriptMarkdownText.isEmpty
-                    ? recording.transcriptMarkdown
-                    : transcriptMarkdownText)
+                copyToClipboard(transcript?.markdown ?? recording.transcriptMarkdown)
             } label: {
                 Label("复制", systemImage: "doc.on.doc")
             }
@@ -490,15 +445,13 @@ struct TranscriptView: View {
             if allowsEditing {
                 Button {
                     // 优先用已构建的 Markdown，避免点击时再次全量解密
-                    editDraft = transcriptMarkdownText.isEmpty
-                        ? recording.transcriptMarkdown
-                        : transcriptMarkdownText
+                    editDraft = transcript?.markdown ?? recording.transcriptMarkdown
                     isEditing = true
                 } label: {
                     Label("编辑", systemImage: "pencil")
                 }
                 .buttonStyle(.bordered)
-                .disabled(transcriptBlocks == nil && isBuildingTranscript)
+                .disabled(transcript == nil)
                 .help("编辑")
             }
         }
@@ -687,51 +640,26 @@ struct VoiceprintMarkingSheet: View {
         }
     }
 }
-// MARK: - 转写渲染记忆
-
-/// `TranscriptView` 的渲染期记忆：排序结果、搜索结果与说话人去重各按 key 缓存一份，
-/// 同一次 body 求值内多次访问只算一次。
-///
-/// 只在主线程使用（内部持有 SwiftData 托管对象），因此标注 @MainActor。
-/// key 由「录音 id + 内容版本号 + 搜索词」构成：写路径递增版本号即自动失效。
+/// 同一版本只取一次 SwiftData 关系。搜索和渲染共享按时间排序的密文快照。
 @MainActor
 final class TranscriptRenderMemo {
-    private var sortedKey = ""
-    private var sorted: [TranscriptSegment] = []
-    private var matchKey = ""
-    private var matched: [TranscriptSegment] = []
-    private var speakersKey = ""
-    private var speakers: [String] = []
-
-    func sortedSegments(segments: [TranscriptSegment], key: String) -> [TranscriptSegment] {
-        if key == sortedKey { return sorted }
-        sorted = segments.sorted { $0.startTime < $1.startTime }
-        sortedKey = key
-        return sorted
+    struct Key: Equatable {
+        let cache: TranscriptCache.Key
+        let version: Int
     }
 
-    func matchedSegments(segments: [TranscriptSegment], search: String, key: String) -> [TranscriptSegment] {
-        guard !search.isEmpty else { return [] }
-        if key == matchKey { return matched }
-        matched = segments.filter { segment in
-            segment.decryptedText.localizedCaseInsensitiveContains(search) ||
-            (segment.speaker?.localizedCaseInsensitiveContains(search) ?? false)
-        }
-        matchKey = key
-        return matched
+    struct Snapshot {
+        let segments: [AudioRecording.TranscriptSnapshotItem]
+        let hasSpeakers: Bool
     }
 
-    func distinctSpeakers(segments: [TranscriptSegment], key: String) -> [String] {
-        if key == speakersKey { return speakers }
-        var seen = Set<String>()
-        var result: [String] = []
-        for segment in segments {
-            if let speaker = segment.speaker, !speaker.isEmpty, seen.insert(speaker).inserted {
-                result.append(speaker)
-            }
-        }
-        speakers = result
-        speakersKey = key
-        return result
+    private var cached: (key: Key, value: Snapshot)?
+
+    func snapshot(for recording: AudioRecording, key: Key) -> Snapshot {
+        if let cached, cached.key == key { return cached.value }
+        let segments = recording.transcriptSnapshot
+        let value = Snapshot(segments: segments, hasSpeakers: segments.contains { $0.speaker?.isEmpty == false })
+        cached = (key, value)
+        return value
     }
 }

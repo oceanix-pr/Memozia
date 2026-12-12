@@ -762,23 +762,36 @@ final class SpeakerDiarizationService: @unchecked Sendable {
         _ analysis: SpeakerAnalysis,
         to results: [TranscriptionResult]
     ) -> [TranscriptionResult] {
-        guard !results.isEmpty, !analysis.segments.isEmpty else { return results }
-        var output = results
-        for index in output.indices {
-            let label = Self.dominantSpeaker(
-                of: (output[index].startTime, output[index].endTime),
-                in: analysis.segments
-            )
-            output[index].speaker = label
+        let segments = analysis.segments
+        guard !results.isEmpty, !segments.isEmpty else { return results }
+        // 原生分离和分段合并按开始时间排序。异常输入保留原遍历顺序，避免改变重叠相等时的赢家。
+        let ordered = segments.indices.allSatisfy { i in
+            segments[i].start.isFinite && segments[i].end.isFinite &&
+                (i == 0 || segments[i - 1].start <= segments[i].start)
         }
-        // 声纹识别：用精修后的说话人质心与声纹库比对（无需重复提取嵌入），
-        // 命中的“说话人 N”替换为注册姓名（失败仅保留原标签）
-        if !analysis.recognizedNames.isEmpty {
-            for index in output.indices {
-                if let label = output[index].speaker, let name = analysis.recognizedNames[label] {
-                    output[index].speaker = name
-                }
+        var first = 0
+        var labels: [Int: String] = [:]
+        var output = results
+        for index in results.indices {
+            if Task.isCancelled { return results }
+            let start = results[index].startTime
+            let end = results[index].endTime
+            let canSkip = ordered && start.isFinite && end.isFinite
+            // 只跳过已结束的连续前缀。片段可以相互包含，不能假设结束时间也有序。
+            if !canSkip || (index > 0 && start < results[index - 1].startTime) { first = 0 }
+            while canSkip && first < segments.count && segments[first].end <= start { first += 1 }
+
+            guard let speaker = Self.dominantSpeaker(
+                of: (start, end), in: segments[first...], ordered: canSkip
+            ) else {
+                output[index].speaker = nil
+                continue
             }
+            if labels[speaker] == nil {
+                let label = String(format: String(localized: "说话人 %d"), speaker + 1)
+                labels[speaker] = analysis.recognizedNames[label] ?? label
+            }
+            output[index].speaker = labels[speaker]
         }
         return output
     }
@@ -1287,22 +1300,23 @@ final class SpeakerDiarizationService: @unchecked Sendable {
         return (VoiceprintStore.l2Normalize(sum.map { $0 / Float(totalWeight) }), count)
     }
 
-    /// 找出与转写片段时间重叠最大的说话人标签（如“说话人 1”）
+    /// 只比较正重叠，等长时保留先出现的片段。
     private nonisolated static func dominantSpeaker(
         of range: (start: TimeInterval, end: TimeInterval),
-        in diarization: [DiarizationSegment]
-    ) -> String? {
+        in diarization: ArraySlice<DiarizationSegment>,
+        ordered: Bool
+    ) -> Int? {
         var bestSpeaker: Int?
         var bestOverlap: TimeInterval = 0
         for segment in diarization {
+            if ordered && segment.start >= range.end { break }
             let overlap = min(range.end, segment.end) - max(range.start, segment.start)
             if overlap > bestOverlap {
                 bestOverlap = overlap
                 bestSpeaker = segment.speaker
             }
         }
-        guard let speaker = bestSpeaker else { return nil }
-        return String(format: String(localized: "说话人 %d"), speaker + 1)
+        return bestSpeaker
     }
 
     /// 流式读取的源块大小（帧数，≈1 秒 @48kHz）

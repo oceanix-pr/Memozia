@@ -313,3 +313,78 @@ struct MarkdownBlockParserTests {
         #expect(text.components(separatedBy: "ONCEONLY").count == 2)
     }
 }
+
+struct TranscriptRenderingTests {
+    private typealias Segment = AudioRecording.TranscriptSnapshotItem
+
+    @Test func renderAndSearchKeepPlainCopySeparateFromPlaybackLinks() async throws {
+        let first = Segment(startTime: 1.5, endTime: 3, speaker: "Amy", rawText: "第一段")
+        let second = Segment(startTime: 3, endTime: 7, speaker: "", rawText: "下一步计划")
+        let items = [first, second]
+        let result = try await TranscriptMarkdownBuilder.build(from: items)
+        #expect(result.markdown == AudioRecording.transcriptMarkdown(from: items))
+        #expect(!result.markdown.contains("Memozia://"))
+        let byName = try await TranscriptMarkdownBuilder.search("amy", in: items)
+        let byText = try await TranscriptMarkdownBuilder.search("计划", in: items)
+        #expect(byName == ["[**0:01.5 - 0:03.0**](Memozia://seek/1.5) · **Amy**\n\n第一段"])
+        #expect(byText == ["[**0:03.0 - 0:07.0**](Memozia://seek/3.0)\n\n下一步计划"])
+        #expect(result.blocks == TranscriptMarkdownBuilder.parseBlocks((byName + byText).joined(separator: "\n\n---\n\n")))
+        #expect(try await TranscriptMarkdownBuilder.search("", in: items).isEmpty)
+        #expect(try await TranscriptMarkdownBuilder.build(from: [first]).markdown == first.rawText)
+        #expect(try await TranscriptMarkdownBuilder.build(from: []).blocks.isEmpty)
+    }
+
+    @Test func cacheRequiresTheSameRecordingAndModificationDate() async {
+        let id = UUID()
+        let old = TranscriptCache.Key(recordingID: id, modifiedAt: nil)
+        let new = TranscriptCache.Key(recordingID: id, modifiedAt: Date())
+        let entry = TranscriptCacheEntry(markdown: "旧版", blocks: [])
+        await TranscriptCache.insert(entry: entry, for: old)
+        #expect(await TranscriptCache.entry(for: old)?.markdown == entry.markdown)
+        #expect(await TranscriptCache.entry(for: new) == nil)
+        await TranscriptCache.insert(entry: .init(markdown: "新版", blocks: []), for: new)
+        #expect(await TranscriptCache.entry(for: old) == nil)
+        #expect(await TranscriptCache.entry(for: new)?.markdown == "新版")
+        await TranscriptCache.invalidate(recordingID: id)
+        #expect(await TranscriptCache.entry(for: new) == nil)
+    }
+
+    @Test func cancelledWorkCannotReplaceCachedContent() async {
+        let key = TranscriptCache.Key(recordingID: UUID(), modifiedAt: nil)
+        await TranscriptCache.insert(entry: .init(markdown: "当前", blocks: []), for: key)
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            let input = [Segment(startTime: 0, endTime: 1, speaker: nil, rawText: "过期")]
+            let rendered = try? await TranscriptMarkdownBuilder.build(from: input)
+            let found = try? await TranscriptMarkdownBuilder.search("过", in: input)
+            await TranscriptCache.insert(entry: .init(markdown: "过期", blocks: []), for: key)
+            return rendered == nil && found == nil
+        }
+        #expect(await task.value)
+        #expect(await TranscriptCache.entry(for: key)?.markdown == "当前")
+        await TranscriptCache.invalidate(recordingID: key.recordingID)
+    }
+
+    @Test func inlineCacheSkipsOversizedValuesAndAccountsForMultipleKeys() {
+        let memo = InlineTextMemo(costLimit: 160)
+        var builds = 0
+        func render(_ text: String) -> AttributedString {
+            memo.attributed(text: text, highlight: "", color: .yellow) {
+                builds += 1
+                return AttributedString(text)
+            }
+        }
+        let first = String(repeating: "a", count: 32)
+        let large = String(repeating: "a", count: 200)
+        _ = render(first)
+        _ = render(first)
+        #expect(builds == 1)
+        #expect(render(large).characters.count == 200)
+        _ = render(large)
+        _ = render(first)
+        #expect(builds == 3)
+        _ = render(String(repeating: "b", count: 32))
+        _ = render(first)
+        #expect(builds == 5)
+    }
+}

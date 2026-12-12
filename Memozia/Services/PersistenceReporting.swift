@@ -80,44 +80,40 @@ enum PersistenceReporting {
 /// “每次都记、只提示一次”的纯状态机（从上报通道里独立出来，便于回归测试）。
 final class FailureNoticeLedger: @unchecked Sendable {
     private let lock = NSLock()
-    private var posted = false
-    private var scenes: [String] = []
+    // 每次失败已单独写日志。持续读写失败时，内存中只需保留总数和最近一次场景。
+    private var count = 0
+    private var latestScene: String?
 
     /// 登记一次失败。返回 `true` 表示本次运行内首次（调用方应发出用户提示）。
     @discardableResult
     func record(scene: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        scenes.append(scene)
-        let first = !posted
-        posted = true
-        return first
+        count += 1
+        latestScene = scene
+        return count == 1
     }
 
     /// 已登记的失败次数（用于日志/诊断，不去重）
     var failureCount: Int {
         lock.lock()
         defer { lock.unlock() }
-        return scenes.count
+        return count
     }
 
     /// 最近一次登记的场景
     var lastScene: String? {
         lock.lock()
         defer { lock.unlock() }
-        return scenes.last
+        return latestScene
     }
 
-    var hasPosted: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return posted
-    }
+    var hasPosted: Bool { failureCount > 0 }
 
     func reset() {
         lock.lock()
         defer { lock.unlock() }
-        posted = false
-        scenes.removeAll()
+        count = 0
+        latestScene = nil
     }
 }

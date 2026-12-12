@@ -53,13 +53,7 @@ struct RecordingListView: View {
     /// 对账按 todos.json 的 mtime 增量进行：未变化的目录直接复用缓存，
     /// 只重新读取发生变化的目录（旧实现每次数据源变化/待办通知都全库解密解析一遍）
     @State private var todoIndex: [String: EntryTodoCount] = [:]
-    /// 待办索引重建请求：全量对账，或仅重算某个条目（通知携带文件夹名时）。
-    /// 更换 token 即重算，`.task(id:)` 自动取消上一轮以避免并发扫描。
-    private enum TodoScanRequest: Equatable {
-        case all(UUID)
-        case folder(String, UUID)
-    }
-    @State private var todoScanRequest = TodoScanRequest.all(UUID())
+    @State private var todoScanRequest = TodoScanRequest()
 
     /// 月份分组（key 为 yyyy-MM，倒序排列）
     private struct MonthGroup: Identifiable {
@@ -71,11 +65,8 @@ struct RecordingListView: View {
         var id: String { key }
     }
 
-    /// 原生列表的结构身份。只有条目增删、重排或过滤改变时重建；
-    /// 标题、处理状态和待办数量更新不重建，避免打断编辑。
-    private var listContentIdentity: [[String]] {
-        filteredGroups.map { [$0.key] + $0.items.map(\.id) }
-    }
+    /// 随分组一起更新，避免输入搜索词或更改选择时反复生成全库 UUID 字符串。
+    @State private var listContentIdentity: [[String]] = []
 
     /// 月份分组 key 格式化器（yyyy-MM，字符串倒序即时间倒序）
     /// 用 autoupdatingCurrent 而非 current：本实例长期存活，捕获 current 会把时区快照冻住，
@@ -116,6 +107,7 @@ struct RecordingListView: View {
             .sorted { $0.key > $1.key }
             .map { MonthGroup(key: $0.key, titleDate: $0.value[0].createdAt, items: $0.value) }
 
+        listContentIdentity = filteredGroups.map { [$0.key] + $0.items.map(\.id) }
         applyDefaultCollapseStates()
     }
 
@@ -152,40 +144,25 @@ struct RecordingListView: View {
         }
     }
 
-    /// 增量重建待办索引：主线程只快照条目文件夹名（@Model 不跨 actor 传递），
-    /// 后台按 mtime 对账——仅 mtime 变化的目录才读取/解密/解析 todos.json，
-    /// 未变化的目录复用上一轮缓存。避免每次数据源变化或待办通知都全库读盘。
-    /// 收到带文件夹名的通知时只重算该条目（`reconcileOne`）。
     private func rebuildTodoIndex(for request: TodoScanRequest) async {
-        // 只快照文件夹名：URL 解析（`folderURL` 内含月度目录探测的同步 stat）放到后台，
-        // 避免主线程为每条目做一次 stat
-        let folders: [String]
-        switch request {
-        case .all:
-            folders = recordings.map { $0.folderName } + quickNotes.map { $0.folderName }
-        case .folder:
-            folders = []
-        }
+        // 只把目录名和计数快照交给后台，单条通知无需访问全库关系或路径。
+        let folders = request.requiresFullScan
+            ? recordings.map(\.folderName) + quickNotes.map(\.folderName)
+            : []
         let previous = todoIndex
-
-        let worker = Task.detached(priority: .utility) { () -> [String: EntryTodoCount] in
-            switch request {
-            case .all:
-                return TodoCountIndex.reconcile(previous: previous, folders: folders)
-            case .folder(let folderName, _):
-                // 单条目：只对该目录 stat（必要时读一次），其它条目复用缓存
-                return TodoCountIndex.reconcileOne(previous: previous, folderName: folderName)
+        let worker = Task.detached(priority: .utility) {
+            if request.requiresFullScan {
+                return TodoCountIndex.reconcile(previous: previous, folders: folders, refreshing: request.changedFolders)
             }
+            return TodoCountIndex.reconcileChanges(previous: previous, folders: request.changedFolders)
         }
-        // task(id:) 被新一轮扫描替换时，把取消显式传给 detached worker；否则旧扫描会继续
-        // 全库读盘并与新扫描重叠。
         let index = await withTaskCancellationHandler {
             await worker.value
         } onCancel: {
             worker.cancel()
         }
 
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, todoScanRequest.finish(revision: request.revision) else { return }
         todoIndex = index
     }
 
@@ -297,18 +274,18 @@ struct RecordingListView: View {
         .onChange(of: showHiddenRecordings) { recomputeFilteredItems(); searchRequest = UUID() }
         .onChange(of: recordings) {
             recomputeFilteredItems()
-            todoScanRequest = .all(UUID())
+            todoScanRequest.enqueue()
             searchRequest = UUID()
         }
         .onChange(of: quickNotes) {
             recomputeFilteredItems()
-            todoScanRequest = .all(UUID())
+            todoScanRequest.enqueue()
             searchRequest = UUID()
         }
         .onChange(of: recordings.map(\.isHidden)) { recomputeFilteredItems(); searchRequest = UUID() }
         .onChange(of: quickNotes.map(\.isHidden)) { recomputeFilteredItems(); searchRequest = UUID() }
         // 待办索引：启动与数据源变化时重建（后台增量对账，不阻塞列表）
-        .task(id: todoScanRequest) { await rebuildTodoIndex(for: todoScanRequest) }
+        .task(id: todoScanRequest.revision) { await rebuildTodoIndex(for: todoScanRequest) }
         // 待办写入/删除/清除后重建（todos.json 变更通知；发布方可能在后台线程）。
         // 通知带 folderName 时只重算该条目（省掉全库 stat）；不带则退回全量对账
         .onReceive(
@@ -320,12 +297,7 @@ struct RecordingListView: View {
                 await searchIndex.invalidateTodo(folder: changedFolder)
                 if !searchText.isEmpty { searchRequest = UUID() }
             }
-            if let folder = changedFolder,
-               !folder.isEmpty {
-                todoScanRequest = .folder(folder, UUID())
-            } else {
-                todoScanRequest = .all(UUID())
-            }
+            todoScanRequest.enqueue(folder: changedFolder)
         }
         #if os(macOS)
         .frame(minWidth: 240)
@@ -572,6 +544,29 @@ struct RecordingListView: View {
 
 // MARK: - 待办数量索引
 
+/// 新通知可以取消本轮任务，但要保留尚未提交的扫描范围。只有当前轮提交后才能清空。
+struct TodoScanRequest: Sendable {
+    private(set) var revision = 0
+    private(set) var changedFolders: Set<String> = []
+    private var fullScanPending = true
+
+    // 首次出现及重新挂载时也要对账。
+    var requiresFullScan: Bool { fullScanPending || changedFolders.isEmpty }
+
+    mutating func enqueue(folder: String? = nil) {
+        revision += 1
+        if let folder, !folder.isEmpty { changedFolders.insert(folder) }
+        else { fullScanPending = true }
+    }
+
+    mutating func finish(revision: Int) -> Bool {
+        guard self.revision == revision else { return false }
+        fullScanPending = false
+        changedFolders.removeAll()
+        return true
+    }
+}
+
 /// 单个条目的待办统计（Sendable，可跨后台任务传递）。
 ///
 /// 列表「已拆待办」状态派生自本结构：条目文件夹名（entryID）→ 统计。
@@ -623,7 +618,8 @@ enum TodoCountIndex {
     /// 并剔除已不在列表中的条目。全程不触碰 SwiftData / MainActor。
     static func reconcile(
         previous: [String: EntryTodoCount],
-        folders: [String]
+        folders: [String],
+        refreshing: Set<String> = []
     ) -> [String: EntryTodoCount] {
         var result: [String: EntryTodoCount] = [:]
         result.reserveCapacity(previous.count)
@@ -638,7 +634,7 @@ enum TodoCountIndex {
             let modificationDate = (try? fileURL.resourceValues(
                 forKeys: [.contentModificationDateKey]
             ))?.contentModificationDate
-            if let cached = previous[folderName],
+            if !refreshing.contains(folderName), let cached = previous[folderName],
                !needsRefresh(cached: cached, modificationDate: modificationDate) {
                 result[folderName] = cached
                 continue
@@ -656,29 +652,14 @@ enum TodoCountIndex {
         return result
     }
 
-    /// 只重算单个条目的统计（待办变更通知带 folderName 时用）：
-    /// 复用其余条目的缓存，只对该目录做一次 `stat`（必要时再读一次 `todos.json`），
-    /// 省掉全库逐个 `stat`。该目录的 `todos.json` 已不存在时删除其索引项。
-    static func reconcileOne(
-        previous: [String: EntryTodoCount],
-        folderName: String
+    /// 通知明确指出已写入的文件，即使 mtime 未变也重读。批量合并只复制一次索引。
+    static func reconcileChanges(
+        previous: [String: EntryTodoCount], folders: Set<String>
     ) -> [String: EntryTodoCount] {
-        guard !folderName.isEmpty else { return previous }
+        let updated = reconcile(previous: [:], folders: Array(folders))
         var result = previous
-        let folderURL = AudioRecording.resolveFolderURL(forFolderName: folderName)
-        let fileURL = folderURL.appendingPathComponent(TodoDocument.fileName)
-        let modificationDate = (try? fileURL.resourceValues(
-            forKeys: [.contentModificationDateKey]
-        ))?.contentModificationDate
-        if let document = TodoDocument.load(from: folderURL),
-           let entry = make(
-            entryID: folderName,
-            items: document.items,
-            modificationDate: modificationDate
-           ) {
-            result[folderName] = entry
-        } else {
-            result.removeValue(forKey: folderName)
+        for folder in folders where !folder.isEmpty {
+            result[folder] = updated[folder]
         }
         return result
     }

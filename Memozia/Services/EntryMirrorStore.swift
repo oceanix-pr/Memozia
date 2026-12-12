@@ -187,8 +187,16 @@ final class EntryMirrorStore: @unchecked Sendable {
     @discardableResult
     func flush(timeout: Duration = .seconds(10)) async -> FlushResult {
         let deadline = ContinuousClock.now.advanced(by: timeout)
-        while busyCount() > 0, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
+        if hasPendingWrites() {
+            // 退出时即使调用方已取消，也要保留原有的有界等待。隔离取消状态，
+            // 否则 sleep 会立即抛错，直到超时都在反复抢写者的锁。
+            await Task {
+                while hasPendingWrites(), ContinuousClock.now < deadline {
+                    let nextCheck = min(deadline, ContinuousClock.now.advanced(by: .milliseconds(20)))
+                    do { try await Task.sleep(until: nextCheck, clock: .continuous) }
+                    catch { return }
+                }
+            }.value
         }
         let snapshot = flushSnapshot()
         if !snapshot.remaining.isEmpty {
@@ -369,10 +377,10 @@ final class EntryMirrorStore: @unchecked Sendable {
         abandonedGenerations[key, default: []].insert(generation)
     }
 
-    /// pending 与 workers 取并集：worker 已取走 item 后 pending 为空，但写入仍未完成。
-    private func busyCount() -> Int {
+    /// worker 取走最后一个待写项后仍可能在写盘。只在最终快照中收集目标名称。
+    private func hasPendingWrites() -> Bool {
         lock.lock(); defer { lock.unlock() }
-        return Set(pending.keys).union(workers.keys).count
+        return !pending.isEmpty || !workers.isEmpty
     }
 
     /// 一次性读取 flush 上报所需的全部状态

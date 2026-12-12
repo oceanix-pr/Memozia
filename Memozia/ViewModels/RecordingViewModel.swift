@@ -81,7 +81,8 @@ final class RecordingViewModel: EntryTodoEditing {
     /// 把估计器当前值写入可观察属性（事件与蠕动节拍都走这里）
     private func refreshMergedProgress() {
         guard let progressEstimator else { return }
-        mergedTranscriptionProgress = Float(progressEstimator.progress())
+        let value = Float(progressEstimator.progress())
+        if value != mergedTranscriptionProgress { mergedTranscriptionProgress = value }
     }
 
     /// 启动蠕动节拍。没有它，分离核心推理与云端上传期间没有任何状态变化，
@@ -89,7 +90,7 @@ final class RecordingViewModel: EntryTodoEditing {
     private func startProgressTicker() {
         progressTicker?.cancel()
         progressTicker = Task { @MainActor [weak self] in
-            while !Task.isCancelled {
+            while !Task.isCancelled, self != nil {
                 self?.refreshMergedProgress()
                 try? await Task.sleep(for: .milliseconds(500))
             }
@@ -229,8 +230,7 @@ final class RecordingViewModel: EntryTodoEditing {
     @ObservationIgnored private var summaryTasks: [UUID: Task<StepOutcome, Never>] = [:]
     @ObservationIgnored private var titleTasks: [UUID: Task<StepOutcome, Never>] = [:]
     @ObservationIgnored private var todoExtractionTasks: [UUID: Task<StepOutcome, Never>] = [:]
-    /// 每个条目的总结执行令牌：旧任务的收尾据此判定是否已被新执行取代
-    @ObservationIgnored private var summaryExecutions: [UUID: UUID] = [:]
+    @ObservationIgnored private var summaryStreams: [UUID: SummaryStreamState] = [:]
     @ObservationIgnored private var titleExecutions: [UUID: UUID] = [:]
     @ObservationIgnored private var todoExtractionExecutions: [UUID: UUID] = [:]
     /// 正在拆解待办的条目集合（供切条目时恢复「进行中」态）
@@ -383,10 +383,12 @@ final class RecordingViewModel: EntryTodoEditing {
             sttSnapshot: STTConfigSnapshot(config: sttConfig))) { showErrorMessage($0) }
         activeTranscriptionTarget = (recording, durable)
         let task = Task { @MainActor in
-            guard generation == transcriptionGeneration, !Task.isCancelled else {
-                durable?.finish(.cancelled)
-                return StepOutcome.cancelled
+            guard generation == transcriptionGeneration else { return StepOutcome.cancelled }
+            guard !Task.isCancelled else {
+                cancelTranscription(recordingID: recordingID)
+                return .cancelled
             }
+            mergedTranscriptionProgress = 0
             isTranscribing = true
             recording.transcriptionStatus = .processing
             let wantsDiarization = sttConfig.enableSpeakerDiarization
@@ -407,6 +409,7 @@ final class RecordingViewModel: EntryTodoEditing {
                 isTranscribing = false
                 transcriptMergeStage = ""
                 stopProgressTicker()
+                progressEstimator = nil
                 activeTranscriptionTarget = nil
                 transcriptionTask = nil
                 PersistenceReporting.saveOrReport { try context.save() }
@@ -424,10 +427,11 @@ final class RecordingViewModel: EntryTodoEditing {
             try Task.checkCancellation()
 
             let audioURL = recording.fileURL
-            try Task.checkCancellation()
             // 音频输入预检：文件缺失/损坏时快速失败，避免引擎层抛出不明确的错误。
             // 时长同时用于进度估算（RTF × 时长）
             let audioSeconds = try await Self.validateAudioInput(at: audioURL)
+            // 预检期间可能已取消或切换录音，不能替新任务装上旧的进度计时器。
+            try Task.checkCancellation()
 
             // 进度估计器：起点取基线表（按模式 + 本地模型目录名分桶），
             // 首个样本即采用实测值，之后 EMA 收敛到本机真实速度
@@ -467,6 +471,7 @@ final class RecordingViewModel: EntryTodoEditing {
                 audioURL: audioURL,
                 enabled: wantsDiarization
             )
+            try Task.checkCancellation()
 
             // 说话人区分已跑完时收口状态（未开启/已跳过/失败时 runSpeakerAnalysis 已自行写入）
             if wantsDiarization, diarizationProgress.phase == .running {
@@ -502,49 +507,11 @@ final class RecordingViewModel: EntryTodoEditing {
             let script = sttConfig.effectiveScript
             let needsChineseConversion = sttConfig.isChineseSpeech && script != .original
             let targetLanguage = script == .traditional ? WhisperLanguage.zhYue.rawValue : WhisperLanguage.zh.rawValue
-            let enableDictionaryCorrection = sttConfig.enableDictionaryCorrection
-
-            // 结果先在后台完整准备（贴说话人标签、繁简归一化、词典纠正、逐段加密），
-            // **期间不删除、不触碰现有片段**：只有确认可以提交时才替换旧片段。
-            // 取消通过 withTaskCancellationHandler 传给这份 detached 加工
-            //（detached 不继承取消，故用受锁保护的标志逐段检查，尽快让出）
-            let cancelled = LockedBox(false)
-            let prepared: [AudioRecording.TranscriptSnapshotItem]? =
-                await withTaskCancellationHandler {
-                    await Task.detached(priority: .userInitiated) { () -> [AudioRecording.TranscriptSnapshotItem]? in
-                        let labeled = SpeakerDiarizationService.shared.applySpeakerAnalysis(
-                            analysis, to: engineResults
-                        )
-                        var out: [AudioRecording.TranscriptSnapshotItem] = []
-                        out.reserveCapacity(labeled.count)
-                        for result in labeled {
-                            if cancelled.value { return nil }
-                            var plainText = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if needsChineseConversion {
-                                plainText = await ChineseConverterService.shared.convert(plainText, to: targetLanguage)
-                            }
-                            // 语音解析词典纠正：拼音匹配替换术语误写（繁简归一化之后执行，
-                            // 保证词典术语书写体系与归一化后的文本一致）
-                            if enableDictionaryCorrection {
-                                plainText = await TranscriptDictionaryService.shared.correct(plainText)
-                            }
-                            let encryptedText: String
-                            do {
-                                encryptedText = try EncryptionService.encrypt(plainText)
-                            } catch {
-                                EncryptionService.reportEncryptionFailure(error, context: "转写片段")
-                                encryptedText = plainText
-                            }
-                            out.append(.init(startTime: result.startTime, endTime: result.endTime,
-                                             speaker: result.speaker, rawText: encryptedText))
-                        }
-                        return out
-                    }.value
-                } onCancel: {
-                    cancelled.value = true
-                }
-
-            guard let prepared else { throw CancellationError() }
+            let prepared = try await Self.prepareTranscript(
+                engineResults, analysis: analysis,
+                targetLanguage: needsChineseConversion ? targetLanguage : nil,
+                correctDictionary: sttConfig.enableDictionaryCorrection
+            )
             let replacement = try await AudioRecording.stageTranscript(prepared)
 
             // 提交前重新校验：取消 / 已被更新的任务取代 / 条目已被删除 一律不提交，
@@ -594,6 +561,41 @@ final class RecordingViewModel: EntryTodoEditing {
         }
     }
 
+    /// 后台只处理值快照，继承转写任务的取消状态。全部准备好并再次校验目标后才替换原片段。
+    @concurrent
+    private static func prepareTranscript(
+        _ results: [TranscriptionResult], analysis: SpeakerAnalysis,
+        targetLanguage: String?, correctDictionary: Bool
+    ) async throws -> [AudioRecording.TranscriptSnapshotItem] {
+        try Task.checkCancellation()
+        let labeled = SpeakerDiarizationService.shared.applySpeakerAnalysis(analysis, to: results)
+        var prepared: [AudioRecording.TranscriptSnapshotItem] = []
+        prepared.reserveCapacity(labeled.count)
+        for result in labeled {
+            try Task.checkCancellation()
+            var text = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let targetLanguage {
+                text = await ChineseConverterService.shared.convert(text, to: targetLanguage)
+                try Task.checkCancellation()
+            }
+            if correctDictionary {
+                text = await TranscriptDictionaryService.shared.correct(text)
+                try Task.checkCancellation()
+            }
+            let stored: String
+            do {
+                stored = try EncryptionService.encrypt(text)
+            } catch {
+                EncryptionService.reportEncryptionFailure(error, context: "转写片段")
+                stored = text
+            }
+            prepared.append(.init(startTime: result.startTime, endTime: result.endTime,
+                                  speaker: result.speaker, rawText: stored))
+        }
+        try Task.checkCancellation()
+        return prepared
+    }
+
     /// 取消当前转写。
     ///
     /// 为什么不能只发 `task.cancel()`：转写的两段都有「无法即时中断」的窗口——
@@ -605,7 +607,7 @@ final class RecordingViewModel: EntryTodoEditing {
     ///
     /// 所以这里分两步：先**立即**收口界面与会话状态（用户视角即时生效），
     /// 阻塞中的那一路在后台自行结束；它的结果不会再被采纳——
-    /// 提交前的 `Task.checkCancellation()` 与脱敏/合并阶段的取消标志都会拦住它。
+    /// 转写后处理会逐段检查取消状态，提交前还要复核本次执行和目标条目。
     func cancelTranscription(recordingID: UUID? = nil, ifCurrent expected: Task<StepOutcome, Never>? = nil, outcome: StepOutcome = .cancelled) {
         guard expected == nil || transcriptionTask == expected else { return }
         guard let target = activeTranscriptionTarget, recordingID == nil || target.recording.id == recordingID else { return }
@@ -655,6 +657,16 @@ final class RecordingViewModel: EntryTodoEditing {
         audioURL: URL,
         language: String?
     ) async throws -> [TranscriptionResult] {
+        let generation = transcriptionGeneration
+        let report: @Sendable (Float) -> Void = { [weak self] progress in
+            Task { @MainActor [weak self] in
+                guard let self, self.transcriptionGeneration == generation, self.isTranscribing,
+                      self.transcriptionProgress.phase == .running,
+                      self.transcriptionProgress.fraction != progress else { return }
+                self.transcriptionProgress.fraction = progress
+            }
+        }
+        let results: [TranscriptionResult]
         switch sttConfig.mode {
         case .local:
             transcriptionProgress = ProcessingProgressStatus(
@@ -678,24 +690,9 @@ final class RecordingViewModel: EntryTodoEditing {
             )
             // 只从纯解码开始计时：加载/准备与音频时长无关，计进去会让基线失真
             progressEstimator?.begin(.transcription)
-            let results = try await whisperLocalService.transcribe(
-                audioURL: audioURL,
-                language: language
-            ) { progress in
-                Task { @MainActor in
-                    self.transcriptionProgress = ProcessingProgressStatus(
-                        phase: .running,
-                        fraction: progress,
-                        detail: String(localized: "正在语音识别…")
-                    )
-                }
-            }
-            transcriptionProgress = ProcessingProgressStatus(
-                phase: .completed,
-                fraction: 1,
-                detail: String(localized: "已完成")
+            results = try await whisperLocalService.transcribe(
+                audioURL: audioURL, language: language, onProgress: report
             )
-            return results
 
         case .cloud:
             // 云端接口没有上传/处理进度回调：显示不定进度，不伪造百分比
@@ -710,13 +707,7 @@ final class RecordingViewModel: EntryTodoEditing {
             )
             // 云端没有窗口进度回调：该段只能靠蠕动，计时用于标定本机网络/服务端实际速度
             progressEstimator?.begin(.transcription)
-            let results = try await apiService.transcribe(audioURL: audioURL)
-            transcriptionProgress = ProcessingProgressStatus(
-                phase: .completed,
-                fraction: 1,
-                detail: String(localized: "已完成")
-            )
-            return results
+            results = try await apiService.transcribe(audioURL: audioURL)
 
         case .system:
             // 语言值原样传入：系统语音识别按 locale 解析，空值即跟随系统语言。
@@ -726,25 +717,15 @@ final class RecordingViewModel: EntryTodoEditing {
                 detail: String(localized: "正在使用系统语音识别…")
             )
             progressEstimator?.begin(.transcription)
-            let results = try await SystemTranscription.transcribe(
-                audioURL: audioURL,
-                language: sttConfig.language
-            ) { progress in
-                Task { @MainActor in
-                    self.transcriptionProgress = ProcessingProgressStatus(
-                        phase: .running,
-                        fraction: progress,
-                        detail: String(localized: "正在使用系统语音识别…")
-                    )
-                }
-            }
-            transcriptionProgress = ProcessingProgressStatus(
-                phase: .completed,
-                fraction: 1,
-                detail: String(localized: "已完成")
+            results = try await SystemTranscription.transcribe(
+                audioURL: audioURL, language: sttConfig.language, onProgress: report
             )
-            return results
         }
+        try Task.checkCancellation()
+        transcriptionProgress = ProcessingProgressStatus(
+            phase: .completed, fraction: 1, detail: String(localized: "已完成")
+        )
+        return results
     }
 
     /// 单文件说话人区分流水线：模型准备（首次自动下载）→ 分析。
@@ -757,6 +738,7 @@ final class RecordingViewModel: EntryTodoEditing {
         enabled: Bool
     ) async -> SpeakerAnalysis {
         guard enabled else { return .empty }
+        let generation = transcriptionGeneration
         let modelPath = sttConfig.diarizationModelPath
         diarizationProgress = ProcessingProgressStatus(
             phase: .preparing,
@@ -767,22 +749,24 @@ final class RecordingViewModel: EntryTodoEditing {
             do {
                 try await SpeakerDiarizationService.shared.ensureModelsReady(
                     modelPath: modelPath
-                ) { progress in
-                    Task { @MainActor in
-                        self.diarizationProgress = ProcessingProgressStatus(
-                            phase: .preparing,
-                            fraction: Float(progress),
-                            detail: String(localized: "正在准备说话人区分组件…")
-                        )
+                ) { [weak self] progress in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.transcriptionGeneration == generation, self.isTranscribing,
+                              self.diarizationProgress.phase == .preparing,
+                              self.diarizationProgress.fraction != Float(progress) else { return }
+                        self.diarizationProgress.fraction = Float(progress)
                     }
                 }
+                guard !Task.isCancelled else { return .empty }
             } catch is CancellationError {
+                guard !Task.isCancelled else { return .empty }
                 diarizationProgress = ProcessingProgressStatus(
                     phase: .skipped,
                     detail: String(localized: "已取消")
                 )
                 return .empty
             } catch {
+                guard !Task.isCancelled else { return .empty }
                 if !diarizationAutoDownloadNoticeSent {
                     diarizationAutoDownloadNoticeSent = true
                     showErrorMessage(String(
@@ -816,10 +800,12 @@ final class RecordingViewModel: EntryTodoEditing {
                 audioURL: audioURL,
                 modelPath: modelPath,
                 enableVoiceprintRecognition: sttConfig.enableVoiceprintRecognition
-            ) { stage, fraction in
+            ) { [weak self] stage, fraction in
                 // 长录音分段模式下的逐段进度：展示「第 x/y 段」。
                 // 取消语义：单段 native 推理无法即时中断，取消将在当前段结束后生效
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
+                    guard let self, self.transcriptionGeneration == generation, self.isTranscribing,
+                          self.diarizationProgress.phase == .running else { return }
                     self.diarizationProgress = ProcessingProgressStatus(
                         phase: .running,
                         fraction: fraction,
@@ -828,12 +814,14 @@ final class RecordingViewModel: EntryTodoEditing {
                 }
             }
         } catch is CancellationError {
+            guard !Task.isCancelled else { return .empty }
             diarizationProgress = ProcessingProgressStatus(
                 phase: .skipped,
                 detail: String(localized: "已取消")
             )
             return .empty
         } catch {
+            guard !Task.isCancelled else { return .empty }
             FileSyncService.logWarning("说话人分离失败（已跳过，不影响转写）: \(error.localizedDescription)")
             diarizationProgress = ProcessingProgressStatus(
                 phase: .skipped,
@@ -962,8 +950,6 @@ final class RecordingViewModel: EntryTodoEditing {
         }
         // 只取消「同一条目」的上一次总结：不同条目各自持有独立句柄，互不干扰
         cancelSummary(recordingID: recordingID)
-        let executionToken = UUID()
-        summaryExecutions[recordingID] = executionToken
 
         let taskExperience = experience ?? AppExperiencePreference.resolved()
         // 后台任务队列埋点：用户发起总结时入队（幂等，携带模板选择），守护进程据此续跑
@@ -981,7 +967,6 @@ final class RecordingViewModel: EntryTodoEditing {
 
         let state = SummaryStreamState(durable: durable)
         summaryStreams[recordingID] = state
-        summarizingRecordingIDs.insert(recordingID)
         if isSelected(recordingID) {
             isSummarizing = true
             summaryText = ""
@@ -1000,11 +985,7 @@ final class RecordingViewModel: EntryTodoEditing {
                 state: state
             )
             durable?.finish(outcome)
-            self.finishSummaryExecution(
-                recordingID: recordingID,
-                executionToken: executionToken,
-                state: state
-            )
+            self.finishSummaryExecution(recordingID: recordingID, state: state)
             return outcome
         }
         summaryTasks[recordingID] = task
@@ -1022,6 +1003,7 @@ final class RecordingViewModel: EntryTodoEditing {
         experience: AppExperience,
         state: SummaryStreamState
     ) async -> StepOutcome {
+        guard !Task.isCancelled, summaryStreams[recordingID] === state else { return .cancelled }
         do { try SummaryHistory.preserve(recording.summary, in: recording.folderURL) }
         catch {
             showErrorMessage(String(localized: "无法保存总结历史，已保留原内容并停止替换。"))
@@ -1088,6 +1070,7 @@ final class RecordingViewModel: EntryTodoEditing {
             } else {
                 isMeetingHint = (try? await LLMService.detectMeeting(
                     transcript: promptTranscript, config: snapshot)) ?? true
+                try Task.checkCancellation()
                 recording.meetingJudgedBy = "transcript"
             }
             recording.isMeeting = isMeetingHint
@@ -1110,25 +1093,32 @@ final class RecordingViewModel: EntryTodoEditing {
                 isMeetingHint: isMeetingHint,
                 visualContext: visualForSummary.isEmpty ? nil : visualForSummary,
                 piiScrubbed: didScrubPII,
-                onToken: { token in
-                    Task { @MainActor in
-                        self.appendSummaryToken(token, recordingID: recordingID)
+                onToken: { [weak self] token in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.summaryStreams[recordingID] === state,
+                              state.appendText(token), self.isSelected(recordingID) else { return }
+                        self.summaryText = state.displayText
                     }
                 },
-                onReasoning: { token in
-                    // 思考内容与正文分开展示：推理型模型在 8k 预算下可能把预算全用在
-                    // 思考上，把它显示出来才能解释「为什么正文是空的」
-                    Task { @MainActor in
-                        self.appendSummaryReasoningToken(token, recordingID: recordingID)
+                onReasoning: { [weak self] token in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.summaryStreams[recordingID] === state,
+                              state.appendReasoning(token), self.isSelected(recordingID) else { return }
+                        self.summaryReasoningText = state.displayReasoning
                     }
                 },
-                onAttemptStart: {
-                    // 重试前清空本次执行的流式缓冲，避免新旧 token 重复拼接
-                    Task { @MainActor in
-                        self.resetSummaryStream(recordingID: recordingID)
+                onAttemptStart: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.summaryStreams[recordingID] === state else { return }
+                        state.reset()
+                        if self.isSelected(recordingID) {
+                            self.summaryText = ""
+                            self.summaryReasoningText = ""
+                        }
                     }
                 }
             )
+            try Task.checkCancellation()
 
             // 保存前还原占位符为真实信息（附带还原诊断日志）
             let restored = PIIScrubService.restoreWithDiagnostics(
@@ -1167,24 +1157,27 @@ final class RecordingViewModel: EntryTodoEditing {
             return .cancelled
         } catch {
             // C-3: 网络中断时保存已生成的部分总结（先冲刷节流缓冲，拿到完整已生成内容）
-            flushSummaryText(recordingID: recordingID, state: state)
-            if !state.displayText.isEmpty {
+            guard !Task.isCancelled, summaryStreams[recordingID] === state else { return .cancelled }
+            let partial = state.displayText
+            if isSelected(recordingID) { summaryText = partial }
+            if !partial.isEmpty {
                 do {
-                    recording.summary = try EncryptionService.encrypt(state.displayText)
+                    recording.summary = try EncryptionService.encrypt(partial)
                 } catch {
                     EncryptionService.reportEncryptionFailure(error, context: "部分总结")
-                    recording.summary = state.displayText
+                    recording.summary = partial
                 }
                 recording.summaryGeneratedAt = Date()
                 saveSummaryToFolder(recording)
                 // 部分总结沿用本次请求快照生成标题。
                 await autoAssignRecordingTitle(
                     recording,
-                    from: state.displayText,
+                    from: partial,
                     config: snapshot,
                     context: context,
                     experience: experience
                 )
+                guard !Task.isCancelled else { return .cancelled }
                 showErrorMessage(String(format: String(localized: "总结生成中断，已保存已生成的部分内容。\n错误详情：%@\n可重新点击「生成总结」获取完整内容。"), UserFacingError.summary(for: error)))
             } else {
                 showErrorMessage(String(localized: "总结生成失败：\(UserFacingError.summary(for: error))"))
@@ -1194,24 +1187,13 @@ final class RecordingViewModel: EntryTodoEditing {
         }
     }
 
-    /// 总结执行收尾：仅当仍是「本次执行」时才复位共享 UI 态与句柄。
-    /// 旧执行被新执行取代时直接返回——出队与状态复位交给新执行，避免误清新执行的句柄。
-    private func finishSummaryExecution(
-        recordingID: UUID,
-        executionToken: UUID,
-        state: SummaryStreamState
-    ) {
-        guard summaryExecutions[recordingID] == executionToken else { return }
-        // 结束路径兜底刷新，保证节流窗口内的尾部 token 完整上屏
-        flushSummaryText(recordingID: recordingID, state: state)
-        flushSummaryReasoningText(recordingID: recordingID, state: state)
-        summaryExecutions[recordingID] = nil
+    private func finishSummaryExecution(recordingID: UUID, state: SummaryStreamState) {
+        guard summaryStreams[recordingID] === state else { return }
         summaryTasks[recordingID] = nil
         summaryStreams[recordingID] = nil
-        summarizingRecordingIDs.remove(recordingID)
         if isSelected(recordingID) {
+            summaryText = state.displayText
             isSummarizing = false
-            // 思考过程仅生成期间可见：收尾即清空，正文与已保存总结不受影响
             summaryReasoningText = ""
         }
     }
@@ -1221,13 +1203,7 @@ final class RecordingViewModel: EntryTodoEditing {
         guard expected == nil || summaryTasks[recordingID] == expected else { return }
         summaryTasks[recordingID]?.cancel()
         summaryTasks[recordingID] = nil
-        summaryExecutions[recordingID] = nil
-        if let state = summaryStreams[recordingID] {
-            // 被取消任务的收尾已被执行令牌守卫挡住，这里负责对应的后台队列出队埋点
-            state.durable?.finish(outcome)
-            summaryStreams[recordingID] = nil
-        }
-        summarizingRecordingIDs.remove(recordingID)
+        summaryStreams.removeValue(forKey: recordingID)?.durable?.finish(outcome)
         if isSelected(recordingID) {
             isSummarizing = false
             summaryText = ""
@@ -1580,7 +1556,8 @@ final class RecordingViewModel: EntryTodoEditing {
             String(format: String(localized: "会议录音 %@"), ""),
             String(format: String(localized: "录屏 %@"), "")
         ].map { $0.trimmingCharacters(in: .whitespaces) }
-        guard defaultPrefixes.contains(where: { recording.fileName.hasPrefix($0) }) else { return }
+        let originalTitle = recording.fileName
+        guard !Task.isCancelled, defaultPrefixes.contains(where: { recording.fileName.hasPrefix($0) }) else { return }
 
         // 失败时记录真实错误原因（try? 吞错会导致失败零感知无法定位）
         let title: String
@@ -1591,11 +1568,12 @@ final class RecordingViewModel: EntryTodoEditing {
                 experience: experience
             )
         } catch {
+            guard !Task.isCancelled else { return }
             FileSyncService.logWarning(
                 "自动标题生成失败，保留原标题 (\(recording.folderName)): \(error.localizedDescription)")
             return
         }
-        guard !title.isEmpty else { return }
+        guard !Task.isCancelled, !title.isEmpty, !recording.isDeleted, recording.fileName == originalTitle else { return }
 
         recording.fileName = "\(recording.createdAt.formatted(date: .abbreviated, time: .shortened)) \(title)"
         recording.saveMetaToFolder()
@@ -1629,6 +1607,7 @@ final class RecordingViewModel: EntryTodoEditing {
                 }
             }
             do {
+                try Task.checkCancellation()
                 let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
                 var sources: [String] = []
                 let summary = recording.decryptedSummary
@@ -1646,6 +1625,7 @@ final class RecordingViewModel: EntryTodoEditing {
                     config: snapshot,
                     experience: taskExperience
                 )
+                try Task.checkCancellation()
                 guard !title.isEmpty else {
                     self.showErrorMessage(String(localized: "润色标题失败：大模型返回了空内容，请重试。"))
                     return .failed
@@ -1659,6 +1639,7 @@ final class RecordingViewModel: EntryTodoEditing {
                 // 用户取消，静默处理
                 return .cancelled
             } catch {
+                guard !Task.isCancelled else { return .cancelled }
                 self.showErrorMessage(String(localized: "润色标题失败：\(UserFacingError.summary(for: error))"))
                 return .failed
             }
@@ -1704,30 +1685,6 @@ final class RecordingViewModel: EntryTodoEditing {
 
     // MARK: - 总结流式状态（按条目隔离）
 
-    /// 单次总结执行的流式状态。
-    ///
-    /// 缓冲、节流时钟与 PII 映射都按「本次执行」持有：旧实现把三者放在实例级共享字段上，
-    /// 并发跑两个条目的总结时会互相追加对方的 token、用错对方的占位符映射，
-    /// 表现为「总结内容串到别的录音」。存放于 `@MainActor` 的 `summaryStreams` 中，
-    /// 只在主线程访问，无需额外加锁。
-    private final class SummaryStreamState {
-        let durable: ForegroundTaskRecord?
-        var rawBuffer = ""
-        var reasoningRawBuffer = ""
-        var scrubMapping: PIIScrubMapping?
-        var lastFlushTime: CFAbsoluteTime = 0
-        var reasoningLastFlushTime: CFAbsoluteTime = 0
-        /// 已按映射还原后的可展示文本（用于切回条目时恢复上屏）
-        var displayText = ""
-        var displayReasoning = ""
-
-        init(durable: ForegroundTaskRecord?) { self.durable = durable }
-    }
-
-    @ObservationIgnored private var summaryStreams: [UUID: SummaryStreamState] = [:]
-    /// 正在生成总结的条目集合（供切条目时恢复「进行中」态）
-    @ObservationIgnored private var summarizingRecordingIDs: Set<UUID> = []
-
     private func isSelected(_ recordingID: UUID) -> Bool {
         selectedRecording?.id == recordingID
     }
@@ -1736,74 +1693,12 @@ final class RecordingViewModel: EntryTodoEditing {
     /// 流式内容与「正在生成」态显示到当前条目上。
     private func syncSummaryDisplayForSelection() {
         let id = selectedRecording?.id
-        isSummarizing = id.map { summarizingRecordingIDs.contains($0) } ?? false
+        isSummarizing = id.flatMap { summaryStreams[$0] } != nil
         isExtractingTodos = id.map { extractingTodoIDs.contains($0) } ?? false
         if let id, let state = summaryStreams[id] {
             summaryText = state.displayText
             summaryReasoningText = state.displayReasoning
         } else {
-            summaryText = ""
-            summaryReasoningText = ""
-        }
-    }
-
-    /// 流式总结 token 追加：先累积到本次执行的原始缓冲，再按去标识化映射整体还原后展示。
-    /// 每次全量还原可正确处理占位符被流式 token 切断的情况（如 "[人名" 与 "1]" 分片到达）
-    private func appendSummaryToken(_ token: String, recordingID: UUID) {
-        guard let state = summaryStreams[recordingID] else { return }
-        state.rawBuffer += token
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now - state.lastFlushTime >= 0.1 else { return }
-        state.lastFlushTime = now
-        flushSummaryText(recordingID: recordingID, state: state)
-    }
-
-    /// 把本次执行的缓冲区（含 PII 占位符还原）写入展示态；
-    /// 只有当前展示条目才写入共享 UI 状态，避免并发串数据
-    private func flushSummaryText(recordingID: UUID, state: SummaryStreamState) {
-        let text: String
-        if let mapping = state.scrubMapping, !mapping.isEmpty {
-            text = PIIScrubService.restore(state.rawBuffer, mapping: mapping)
-        } else {
-            text = state.rawBuffer
-        }
-        state.displayText = SummarySources.removingSeekLinks(from: text)
-        if isSelected(recordingID) { summaryText = state.displayText }
-    }
-
-    /// 流式「思考过程」缓冲：与正文分开累积，只用于展示与诊断
-    private func appendSummaryReasoningToken(_ token: String, recordingID: UUID) {
-        guard let state = summaryStreams[recordingID] else { return }
-        state.reasoningRawBuffer += token
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now - state.reasoningLastFlushTime >= 0.3 else { return }
-        state.reasoningLastFlushTime = now
-        flushSummaryReasoningText(recordingID: recordingID, state: state)
-    }
-
-    /// 思考文本同样由「已脱敏的 prompt」产出，因此要复用本次执行的占位符映射还原，
-    /// 否则展示层会露出 `[人名1]` 这类内部占位符
-    private func flushSummaryReasoningText(recordingID: UUID, state: SummaryStreamState) {
-        let text: String
-        if state.reasoningRawBuffer.isEmpty {
-            text = ""
-        } else if let mapping = state.scrubMapping, !mapping.isEmpty {
-            text = PIIScrubService.restore(state.reasoningRawBuffer, mapping: mapping)
-        } else {
-            text = state.reasoningRawBuffer
-        }
-        state.displayReasoning = text
-        if isSelected(recordingID) { summaryReasoningText = text }
-    }
-
-    /// 重试前清空本次执行的流式缓冲（避免新旧 token 重复拼接）
-    private func resetSummaryStream(recordingID: UUID) {
-        guard let state = summaryStreams[recordingID] else { return }
-        state.rawBuffer = ""
-        state.reasoningRawBuffer = ""
-        state.displayText = ""
-        state.displayReasoning = ""
-        if isSelected(recordingID) {
             summaryText = ""
             summaryReasoningText = ""
         }
@@ -2601,7 +2496,7 @@ final class RecordingViewModel: EntryTodoEditing {
               let ordered = Self.orderedMergeCandidates(recordings), let latest = ordered.last else { return nil }
         guard !RecordingMergeActivity.shared.isRunning, !FileSyncService.hasResourcesPreventingUpdate,
               !AppUpdateService.shared.isPreparingToInstall, !isImporting, !isTranscribing,
-              summarizingRecordingIDs.isEmpty, extractingTodoIDs.isEmpty, titleTasks.isEmpty,
+              summaryStreams.isEmpty, extractingTodoIDs.isEmpty, titleTasks.isEmpty,
               !isGeneratingVisualNotes, !isWritingTodos, !isCleaningUpVideo,
               !meetingRecorder.hasResourcesPreventingUpdate, !TaskCenter.shared.hasActiveWork,
               TaskCenter.shared.stoppingResourceClasses.isEmpty,

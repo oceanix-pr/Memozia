@@ -269,8 +269,7 @@ enum MarkdownParseCache {
 ///
 /// `MarkdownView` 每次 body 求值都会对每个可见块重跑行内 `AttributedString(markdown:)`
 /// 与逐字符高亮扫描（成本随文本长度增长），叠加播放进度/流式刷新时形成持续主线程负载。
-/// 这里按 (文本, 高亮词, 高亮色) 缓存结果；超过容量上限时整体清空（可见块数量有限，
-/// 不会长期膨胀）。
+/// 同时限制条数和估算字节数，避免长段落随搜索词变化在缓存中驻留多份。
 final class InlineTextMemo: @unchecked Sendable {
     private struct Key: Hashable {
         let text: String
@@ -282,6 +281,12 @@ final class InlineTextMemo: @unchecked Sendable {
     private let lock = NSLock()
     private var cache: [Key: AttributedString] = [:]
     private let capacity = 512
+    private let costLimit: Int
+    private var totalCost = 0
+
+    init(costLimit: Int = 8 * 1024 * 1024) {
+        self.costLimit = costLimit
+    }
 
     func attributed(
         text: String,
@@ -300,11 +305,19 @@ final class InlineTextMemo: @unchecked Sendable {
 
         // 在锁外构建，避免解析期间阻塞其他块；并发重复构建结果一致，可接受
         let value = build()
+        // 原文和解析后的正文各计一份，另估算每段属性的开销。
+        let cost = text.utf8.count * 2 + highlight.utf8.count + value.runs.count * 64
+        guard cost <= costLimit else { return value }
 
         lock.lock()
-        if cache.count >= capacity { cache.removeAll(keepingCapacity: true) }
+        defer { lock.unlock() }
+        if let hit = cache[key] { return hit }
+        if cache.count >= capacity || totalCost + cost > costLimit {
+            cache.removeAll(keepingCapacity: true)
+            totalCost = 0
+        }
         cache[key] = value
-        lock.unlock()
+        totalCost += cost
         return value
     }
 }

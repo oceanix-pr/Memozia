@@ -222,15 +222,6 @@ final class StepFailure {
     init() {}
 }
 
-/// 线程安全的单次置位标记：跨隔离域观察「worker 是否已结束」。
-/// 取消处理器是 `@Sendable`，不能用 MainActor 状态，故用锁保护的标记。
-final class AtomicFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func set() { lock.lock(); value = true; lock.unlock() }
-    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
-}
-
 // MARK: - 可等待的资源类门
 
 /// 按资源类限流的可等待门（主线程串行求值，无需加锁）。
@@ -401,12 +392,22 @@ final class TaskCenter {
     /// 测试注入更短的超时即可确定性地验证「超时按失败处理」，无需真等十几分钟。
     private let stepTimeoutProvider: (TaskKind) -> TimeInterval
 
-    /// 资源类「停止中」：该资源类有一个超时/取消后仍在运行的孤儿执行体，槽位未释放。
-    /// 保留槽位是为了让重试只能排队等待，而不是与旧执行在同资源类上并发
-    /// （本地推理的单实例前提不允许两次同时执行）。
-    private(set) var stoppingResourceClasses: Set<TaskKind.ResourceClass> = []
-    /// 需重启恢复的资源类：孤儿执行体超过宽限期仍未退出（底层不可取消且卡死）
-    private(set) var restartRequiredResourceClasses: Set<TaskKind.ResourceClass> = []
+    /// 每次取得槽位都分配独立 ID。同类 LLM 可并行，同一 Job 重试时旧执行也可能尚未退出。
+    private struct Worker {
+        let jobID: UUID
+        let resourceClass: TaskKind.ResourceClass
+        var graceTask: Task<Void, Never>?
+        var requiresRestart = false
+    }
+    private var workers: [UUID: Worker] = [:]
+
+    var stoppingResourceClasses: Set<TaskKind.ResourceClass> {
+        Set(workers.values.compactMap { $0.graceTask == nil ? nil : $0.resourceClass })
+    }
+
+    var restartRequiredResourceClasses: Set<TaskKind.ResourceClass> {
+        Set(workers.values.compactMap { $0.requiresRestart ? $0.resourceClass : nil })
+    }
 
     /// 孤儿宽限期：超过它就判定该资源类需重启恢复。可注入以便确定性测试。
     private let orphanGraceProvider: () -> TimeInterval
@@ -477,8 +478,12 @@ final class TaskCenter {
         guard let jobIdx = jobs.firstIndex(where: { $0.id == jobID }) else { return }
         let stepIdx = jobs[jobIdx].currentStep
         guard stepIdx < jobs[jobIdx].steps.count else { return }
-        if let progress { jobs[jobIdx].steps[stepIdx].progress = progress }
-        if let detail { jobs[jobIdx].steps[stepIdx].detail = detail }
+        if let progress, jobs[jobIdx].steps[stepIdx].progress != progress {
+            jobs[jobIdx].steps[stepIdx].progress = progress
+        }
+        if let detail, jobs[jobIdx].steps[stepIdx].detail != detail {
+            jobs[jobIdx].steps[stepIdx].detail = detail
+        }
     }
 
     // MARK: 取消 / 暂停 / 继续
@@ -487,6 +492,7 @@ final class TaskCenter {
         guard let idx = jobs.firstIndex(where: { $0.id == jobID }) else { return }
         logger.info("任务取消：\(jobID, privacy: .public)")
         let active = jobs[idx].steps.first { $0.state == .running }
+        markWorkerStopping(for: jobID)
         jobs[idx].state = .cancelled
         active?.cancel()
         jobTasks[jobID]?.cancel()
@@ -510,6 +516,7 @@ final class TaskCenter {
         let stepIdx = jobs[idx].currentStep
         guard stepIdx < jobs[idx].steps.count, jobs[idx].steps[stepIdx].kind.canPause else { return }
         if jobs[idx].steps[stepIdx].state == .running {
+            markWorkerStopping(for: jobID)
             jobs[idx].steps[stepIdx].cancel()
         }
         jobs[idx].steps[stepIdx].state = .paused
@@ -579,25 +586,17 @@ final class TaskCenter {
         jobs[jobIdx].steps[stepIdx].detail = nil
     }
 
-    /// 资源类进入「停止中」：插入标记并安排宽限期检查（仅首个进入者安排一次）
-    private func markResourceClassStopping(_ cls: TaskKind.ResourceClass) {
-        let inserted = stoppingResourceClasses.insert(cls).inserted
-        if inserted { scheduleRestartGraceCheck(for: cls) }
-    }
-
-    /// 资源类恢复可用：清掉「停止中 / 需重启恢复」
-    private func markResourceClassRunningAgain(_ cls: TaskKind.ResourceClass) {
-        stoppingResourceClasses.remove(cls)
-        restartRequiredResourceClasses.remove(cls)
-    }
-
-    /// 宽限期后孤儿仍未退出 → 标记该资源类需重启恢复
-    private func scheduleRestartGraceCheck(for cls: TaskKind.ResourceClass) {
+    /// 同步登记，避免移除 Job 后到异步取消生效前，清理或更新误判资源已空闲。
+    private func markWorkerStopping(for jobID: UUID) {
+        guard let id = workers.first(where: {
+            $0.value.jobID == jobID && $0.value.graceTask == nil
+        })?.key else { return }
         let grace = orphanGraceProvider()
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(grace * 1_000_000_000))
-            guard let self, self.stoppingResourceClasses.contains(cls) else { return }
-            self.restartRequiredResourceClasses.insert(cls)
+        workers[id]?.graceTask = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .seconds(grace), clock: .suspending) }
+            catch { return }
+            guard let self, let cls = self.workers[id]?.resourceClass else { return }
+            self.workers[id]?.requiresRestart = true
             self.logger.fault(
                 "资源类「\(String(describing: cls), privacy: .public)」的孤儿执行体超过宽限期仍未退出，已标记为需重启恢复；期间不释放槽位以防同资源类并发")
         }
@@ -662,7 +661,7 @@ final class TaskCenter {
             guard !Task.isCancelled, let idx3 = jobs.firstIndex(where: { $0.id == id }) else { return }
             if jobs[idx3].state == .cancelled || jobs[idx3].state == .paused { return }
 
-            switch result.outcome {
+            switch result {
             case .succeeded:
                 jobs[idx3].steps[stepIdx].state = .done
                 jobs[idx3].steps[stepIdx].progress = 1
@@ -700,42 +699,26 @@ final class TaskCenter {
         }
     }
 
-    /// 看门狗结果：结论 + 资源类槽位是否仍由孤儿执行体持有
-    struct WatchdogOutcome {
-        let outcome: StepOutcome
-        /// true = 超时/取消后执行体仍未退出，槽位由它在退出时释放
-        let orphanStillRunning: Bool
-    }
-
     /// 带超时看门狗执行一步。
     ///
-    /// 步骤执行体（VM 方法）未必响应取消，可能永久不返回。旧实现在超时后立即释放资源类槽位，
-    /// 于是「超时 → 用户重试 → 新执行开始」之后，旧执行迟到返回会与新执行在**同一资源类**
-    /// 并发（本地推理是单实例，这是真实的损坏风险）。
-    ///
-    /// 现在的槽位归属：**无论正常完成还是超时/取消后成为孤儿，槽位都由执行体（worker）
-    /// 在自己的结束路径释放**。孤儿未退出时槽位一直被占，重试只能排队等待，
-    /// 从而杜绝同资源类并发；超过宽限期仍未退出则标记该资源类「需重启恢复」。
-    /// 迟到的结果被一次性盒丢弃，不会二次结算。
+    /// 超时或取消可以先结算，只有执行体退出才能释放自己的槽位。
+    /// 单实例推理的重试必须排队，LLM 仍可使用其余槽位。迟到结果由一次性盒丢弃。
     @MainActor
     private func runStepWithWatchdog(
         jobID: UUID, stepIndex: Int, kind: TaskKind, gate: AsyncClassGate
-    ) async -> WatchdogOutcome {
+    ) async -> StepOutcome {
         let box = OneShotBox<StepOutcome>()
         let timeout = stepTimeoutProvider(kind)
-        let resourceClass = kind.resourceClass
-        /// worker 是否已结束（跨隔离域可见）
-        let workerFinished = AtomicFlag()
+        let workerID = UUID()
+        workers[workerID] = Worker(jobID: jobID, resourceClass: kind.resourceClass)
         /// 本次执行使用的失败盒：重试会换上**新实例**，因此迟到孤儿写入旧盒不污染新代次
         let failureBox = jobs.firstIndex(where: { $0.id == jobID })
             .flatMap { i in stepIndex < jobs[i].steps.count ? jobs[i].steps[stepIndex].failure : nil }
 
         let worker = Task { @MainActor [weak self] in
             defer {
-                // 槽位归执行体：正常完成或孤儿退出都从这里释放，并清掉「停止中」标记
+                self?.workers.removeValue(forKey: workerID)?.graceTask?.cancel()
                 gate.release()
-                self?.markResourceClassRunningAgain(resourceClass)
-                workerFinished.set()
             }
             guard !Task.isCancelled, let self,
                   let i = self.jobs.firstIndex(where: { $0.id == jobID }),
@@ -747,17 +730,17 @@ final class TaskCenter {
             box.deliver(outcome)
         }
         let timer = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
-            // 已被结果抢先结算（含调用方取消）时不再判定超时
-            guard !Task.isCancelled else { return }
+            // 机器休眠期间不累计执行时间，避免唤醒后立即误判超时。
+            do { try await Task.sleep(for: .seconds(timeout), clock: .suspending) }
+            catch { return }
             if box.deliver(.failed) {
+                self?.markWorkerStopping(for: jobID)
                 // 打上「超时」稳定码；若期间已重试换了新盒，则写入旧盒、不影响新代次
                 failureBox?.code = .timedOut
                 if let step = self?.jobs.first(where: { $0.id == jobID })?.steps[stepIndex],
                    step.state == .running, step.failure === failureBox {
                     (step.onTimeout ?? step.cancel)()
                 }
-                self?.markResourceClassStopping(resourceClass)
                 self?.logger.error(
                     "任务步骤超时：「\(kind.rawValue, privacy: .public)」超过 \(Int(timeout), privacy: .public)s 未返回；槽位保留给未退出的执行体，避免重试与旧执行并发")
             }
@@ -779,12 +762,7 @@ final class TaskCenter {
         if outcome != .succeeded { worker.cancel() }
         timer.cancel()
 
-        let orphanStillRunning = !workerFinished.isSet
-        if orphanStillRunning {
-            // 取消路径到达的孤儿：此处补上「停止中」标记（定时器路径已在定时器内标记）
-            markResourceClassStopping(resourceClass)
-        }
-        return WatchdogOutcome(outcome: outcome, orphanStillRunning: orphanStillRunning)
+        return outcome
     }
 
     private func completeJob(id: UUID) {
@@ -816,6 +794,7 @@ final class TaskCenter {
         guard let jobIdx = jobs.firstIndex(where: { $0.state == .running && $0.folderName == folderName }) else { return }
         let stepIdx = jobs[jobIdx].currentStep
         guard stepIdx < jobs[jobIdx].steps.count, jobs[jobIdx].steps[stepIdx].kind == kind else { return }
+        guard jobs[jobIdx].steps[stepIdx].progress != progress else { return }
         jobs[jobIdx].steps[stepIdx].progress = progress
     }
 

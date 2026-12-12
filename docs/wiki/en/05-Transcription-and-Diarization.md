@@ -153,7 +153,9 @@ Run after script normalization and before encryption. Changes do not rewrite fin
 
 ## 8. TranscriptCache
 
-[TranscriptCache.swift](../../../Memozia/Services/TranscriptCache.swift) caches decrypted, concatenated, parsed SegmentData by recording ID. Its LRU is bounded by cost (64 MB) and entry count (24), retaining at least one item; consult Store for current thresholds. Editing/retranscription must invalidate it, and transcriptVersion drives view rebuilding.
+`TranscriptView` shares a time-ordered `AudioRecording.transcriptSnapshot` between background rendering and search. It discards results after cancellation or a version change. [TranscriptCache.swift](../../../Memozia/Services/TranscriptCache.swift) stores one `TranscriptCacheEntry` per recording ID and checks `transcriptModifiedAt` on lookup. Each entry contains the Markdown for copying and editing and the display blocks with playback links.
+
+The LRU cache limits estimated cost to 64 MiB and entry count to 24, retaining at least one entry. Editing and retranscription invalidate the cache before `transcriptVersion` triggers a refresh.
 
 ## 9. Post-processing order
 

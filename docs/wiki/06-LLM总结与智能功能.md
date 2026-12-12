@@ -141,7 +141,7 @@ restore(result, mapping)                # 流式总结完成后对全文整体�
 restore(TodoDocument, mapping)          # 待办 JSON 返回后逐字段还原
 ```
 
-流式总结场景：**逐 token 累积期间不还原**（占位符可能跨 token 分裂），完成后对全文整体还原。
+录音和文字笔记的流式总结由 [SummaryStreamState](../../Memozia/ViewModels/RecordingViewModelSupport.swift) 分别累积正文和思考内容。占位符可能跨片段，每次刷新时都对已累积的全文还原，保存前再还原最终结果。同次请求复用 `PIIScrubService.Restorer` 的查找表，映射更新时重建。取消或重新发起后，旧请求的回调无法写入新缓冲。
 
 ### 5.4 接入点（调用方）
 

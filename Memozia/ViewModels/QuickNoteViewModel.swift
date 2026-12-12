@@ -59,22 +59,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
     @ObservationIgnored private var summaryTasks: [UUID: Task<StepOutcome, Never>] = [:]
     @ObservationIgnored private var titleTasks: [UUID: Task<StepOutcome, Never>] = [:]
     @ObservationIgnored private var todoExtractionTasks: [UUID: Task<StepOutcome, Never>] = [:]
-    /// 每个笔记的总结执行上下文（令牌 + 文件夹，供取消时出队埋点）
-    private struct SummaryRun { let token: UUID; let durable: ForegroundTaskRecord? }
-    @ObservationIgnored private var summaryRuns: [UUID: SummaryRun] = [:]
-    /// 每个笔记的流式总结缓冲：按笔记隔离，只有当前展示笔记才写入共享 UI 状态
-    @ObservationIgnored private var noteSummaryBuffers: [UUID: String] = [:]
-    /// 每个笔记的流式展示节流时间（CFAbsoluteTime）：与录音总结的上屏节流口径一致。
-    /// 合批回调本身约每 50ms 一次，这里再限制整体上屏频率，避免长总结持续占用主线程
-    @ObservationIgnored private var noteSummaryFlushTimes: [UUID: CFAbsoluteTime] = [:]
-    /// 每个笔记的流式「思考过程」缓冲（与正文分开累积，口径与录音总结一致）
-    @ObservationIgnored private var noteSummaryReasoningBuffers: [UUID: String] = [:]
-    @ObservationIgnored private var noteSummaryReasoningFlushTimes: [UUID: CFAbsoluteTime] = [:]
-    /// 每个笔记本次执行的脱敏映射：正文与思考文本的流式缓冲存的都是含占位符的原始
-    /// token，展示时按映射全量还原（与录音总结同一口径）。图片笔记/本地模型无映射
-    @ObservationIgnored private var noteSummaryScrubMappings: [UUID: PIIScrubMapping] = [:]
-    /// 正在生成总结的笔记集合（供切笔记时恢复「进行中」态）
-    @ObservationIgnored private var generatingSummaryIDs: Set<UUID> = []
+    @ObservationIgnored private var summaryStreams: [UUID: SummaryStreamState] = [:]
     /// 正在拆解待办的笔记集合（供切笔记时恢复「进行中」态）
     @ObservationIgnored private var extractingTodoIDs: Set<UUID> = []
     @ObservationIgnored private var titleExecutions: [UUID: UUID] = [:]
@@ -268,7 +253,6 @@ final class QuickNoteViewModel: EntryTodoEditing {
         }
         // 只取消「同一笔记」的上一次总结：不同笔记各自持有独立句柄，互不干扰
         cancelSummary(noteID: noteID)
-        let executionToken = UUID()
 
         let taskExperience = experience ?? AppExperiencePreference.resolved()
         // 后台任务队列埋点：用户发起总结时入队（幂等），守护进程据此续跑
@@ -282,12 +266,8 @@ final class QuickNoteViewModel: EntryTodoEditing {
         )) {
             showErrorMessage($0)
         }
-        summaryRuns[noteID] = SummaryRun(token: executionToken, durable: durable)
-
-        noteSummaryBuffers[noteID] = ""
-        noteSummaryReasoningBuffers[noteID] = ""
-        noteSummaryScrubMappings[noteID] = nil
-        generatingSummaryIDs.insert(noteID)
+        let state = SummaryStreamState(durable: durable)
+        summaryStreams[noteID] = state
         if isSelectedNote(noteID) {
             isGeneratingSummary = true
             summaryText = ""
@@ -297,9 +277,9 @@ final class QuickNoteViewModel: EntryTodoEditing {
         let task = Task { @MainActor [weak self] in
             guard let self else { return StepOutcome.cancelled }
             let outcome = await self.performNoteSummary(note, snapshot: snapshot, context: context,
-                                                        taskExperience: taskExperience, executionToken: executionToken)
+                                                        taskExperience: taskExperience, state: state)
             durable?.finish(outcome)
-            self.finishNoteSummary(noteID: noteID, executionToken: executionToken)
+            if self.summaryStreams[noteID] === state { self.finishNoteSummary(noteID: noteID) }
             return outcome
         }
         summaryTasks[noteID] = task
@@ -307,8 +287,35 @@ final class QuickNoteViewModel: EntryTodoEditing {
     }
 
     private func performNoteSummary(_ note: QuickNote, snapshot: LLMConfigSnapshot, context: ModelContext,
-                                    taskExperience: AppExperience, executionToken: UUID) async -> StepOutcome {
+                                    taskExperience: AppExperience, state: SummaryStreamState) async -> StepOutcome {
+        guard !Task.isCancelled else { return .cancelled }
         let noteID = note.id
+        guard summaryStreams[noteID] === state else { return .cancelled }
+        let onToken: @Sendable (String) -> Void = { [weak self] token in
+            Task { @MainActor [weak self] in
+                guard let self, self.summaryStreams[noteID] === state,
+                      state.appendText(token), self.isSelectedNote(noteID) else { return }
+                self.summaryText = state.displayText
+            }
+        }
+        let onReasoning: @Sendable (String) -> Void = { [weak self] token in
+            Task { @MainActor [weak self] in
+                guard let self, self.summaryStreams[noteID] === state,
+                      state.appendReasoning(token), self.isSelectedNote(noteID) else { return }
+                self.summaryReasoningText = state.displayReasoning
+            }
+        }
+        let onAttemptStart: @Sendable () -> Void = { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.summaryStreams[noteID] === state else { return }
+                state.reset(throttleFrom: CFAbsoluteTimeGetCurrent())
+                if self.isSelectedNote(noteID) {
+                    self.summaryText = ""
+                    self.summaryReasoningText = ""
+                }
+            }
+        }
+
         do {
             try SummaryHistory.preserve(note.summaryText, in: note.folderURL)
             let savedPIIValue = UserDefaults.standard.object(forKey: "enable_pii_scrub") as? Bool ?? true
@@ -321,27 +328,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
                     imageData: imageData,
                     config: snapshot,
                     piiEnabled: piiEnabled,
-                    onToken: { token in
-                        Task { @MainActor in
-                            self.appendNoteSummaryToken(
-                                token, noteID: noteID, executionToken: executionToken
-                            )
-                        }
-                    },
-                    onReasoning: { token in
-                        // 思考内容与正文分开展示：仅生成期间可见，用于解释「正文为空」
-                        Task { @MainActor in
-                            self.appendNoteSummaryReasoningToken(
-                                token, noteID: noteID, executionToken: executionToken
-                            )
-                        }
-                    },
-                    onAttemptStart: {
-                        // 重试前清空本次流式缓冲，避免新旧 token 重复拼接
-                        Task { @MainActor in
-                            self.resetNoteSummaryBuffer(noteID: noteID, executionToken: executionToken)
-                        }
-                    }
+                    onToken: onToken, onReasoning: onReasoning, onAttemptStart: onAttemptStart
                 )
             } else {
                 let text = note.combinedTextForExtraction
@@ -355,37 +342,20 @@ final class QuickNoteViewModel: EntryTodoEditing {
                     ? PIIScrubService.scrub(text) : nil
                 // 记下本次执行的映射：流式正文/思考文本在展示时逐次全量还原，
                 // 与最终落库用的还原口径一致
-                self.noteSummaryScrubMappings[noteID] = scrubbed?.mapping
+                state.scrubMapping = scrubbed?.mapping
                 // 文字笔记天然非会议：跳过会议判定，直接走概要总结模板
                 let generated = try await LLMService.generateSummary(
                     transcript: scrubbed?.scrubbed ?? text,
                     config: snapshot,
                     forceOverview: true,
-                    onToken: { token in
-                        Task { @MainActor in
-                            self.appendNoteSummaryToken(
-                                token, noteID: noteID, executionToken: executionToken
-                            )
-                        }
-                    },
-                    onReasoning: { token in
-                        Task { @MainActor in
-                            self.appendNoteSummaryReasoningToken(
-                                token, noteID: noteID, executionToken: executionToken
-                            )
-                        }
-                    },
-                    onAttemptStart: {
-                        Task { @MainActor in
-                            self.resetNoteSummaryBuffer(noteID: noteID, executionToken: executionToken)
-                        }
-                    }
+                    onToken: onToken, onReasoning: onReasoning, onAttemptStart: onAttemptStart
                 )
                 result = scrubbed.map {
                     PIIScrubService.restore(generated, mapping: $0.mapping)
                 } ?? generated
             }
 
+            try Task.checkCancellation()
             let summary = SummarySources.removingSeekLinks(from: result)
             guard !summary.isEmpty else {
                 self.showErrorMessage(String(localized: "总结生成失败：LLM 返回了空内容。请检查模型配置或稍后重试。"))
@@ -412,6 +382,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
         } catch is CancellationError {
             return .cancelled
         } catch {
+            guard !Task.isCancelled, summaryStreams[noteID] === state else { return .cancelled }
             if self.isSelectedNote(noteID) {
                 self.errorMessage = error.localizedDescription
                 self.showError = true
@@ -424,21 +395,8 @@ final class QuickNoteViewModel: EntryTodoEditing {
     func cancelSummary(noteID: UUID, ifCurrent expected: Task<StepOutcome, Never>? = nil, outcome: StepOutcome = .cancelled) {
         guard expected == nil || summaryTasks[noteID] == expected else { return }
         summaryTasks[noteID]?.cancel()
-        summaryTasks[noteID] = nil
-        if let run = summaryRuns[noteID] {
-            run.durable?.finish(outcome)
-        }
-        summaryRuns[noteID] = nil
-        noteSummaryBuffers[noteID] = nil
-        noteSummaryFlushTimes[noteID] = nil
-        noteSummaryReasoningBuffers[noteID] = nil
-        noteSummaryReasoningFlushTimes[noteID] = nil
-        noteSummaryScrubMappings[noteID] = nil
-        generatingSummaryIDs.remove(noteID)
-        if isSelectedNote(noteID) {
-            isGeneratingSummary = false
-            summaryReasoningText = ""
-        }
+        summaryStreams[noteID]?.durable?.finish(outcome)
+        finishNoteSummary(noteID: noteID)
     }
 
     /// 兼容旧入口：取消当前展示笔记的总结
@@ -447,77 +405,13 @@ final class QuickNoteViewModel: EntryTodoEditing {
         cancelSummary(noteID: id)
     }
 
-    /// 总结收尾：仅当仍是本次执行时才清理句柄与出队，避免旧执行误清新执行的状态
-    private func finishNoteSummary(noteID: UUID, executionToken: UUID) {
-        guard summaryRuns[noteID]?.token == executionToken else { return }
-        summaryRuns[noteID] = nil
+    private func finishNoteSummary(noteID: UUID) {
+        summaryStreams[noteID] = nil
         summaryTasks[noteID] = nil
-        noteSummaryBuffers[noteID] = nil
-        noteSummaryFlushTimes[noteID] = nil
-        noteSummaryReasoningBuffers[noteID] = nil
-        noteSummaryReasoningFlushTimes[noteID] = nil
-        noteSummaryScrubMappings[noteID] = nil
-        generatingSummaryIDs.remove(noteID)
         if isSelectedNote(noteID) {
             isGeneratingSummary = false
-            // 思考过程仅生成期间可见：收尾即清空，正文与已保存总结不受影响
             summaryReasoningText = ""
         }
-    }
-
-    /// 流式 token 追加到「本次执行」的缓冲；只有当前展示笔记才写入共享 UI 状态。
-    ///
-    /// `executionToken` 校验是必需的：`onToken` 回调经 `Task { @MainActor }` 跳到主线程，
-    /// 取消/重试后仍可能有已在途的尾块到达。旧实现只判 `summaryRuns[noteID] != nil`，
-    /// 无法区分执行代次——新请求一旦开始，旧请求的迟到 token 就会被拼进新缓冲（内容错乱）。
-    private func appendNoteSummaryToken(_ token: String, noteID: UUID, executionToken: UUID) {
-        guard summaryRuns[noteID]?.token == executionToken else { return }
-        let buffer = (noteSummaryBuffers[noteID] ?? "") + token
-        noteSummaryBuffers[noteID] = buffer
-        guard isSelectedNote(noteID) else { return }
-        // 上屏节流：与录音总结一致，减少长总结对主线程的持续占用
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now - (noteSummaryFlushTimes[noteID] ?? 0) >= 0.1 else { return }
-        noteSummaryFlushTimes[noteID] = now
-        let restored = restoredNoteSummaryText(buffer, noteID: noteID)
-        summaryText = SummarySources.removingSeekLinks(from: restored)
-    }
-
-    /// 重试前清空本次执行的流式缓冲；同样校验执行代次，避免清掉新请求已积累的内容
-    private func resetNoteSummaryBuffer(noteID: UUID, executionToken: UUID) {
-        guard summaryRuns[noteID]?.token == executionToken else { return }
-        noteSummaryBuffers[noteID] = ""
-        noteSummaryFlushTimes[noteID] = CFAbsoluteTimeGetCurrent()
-        noteSummaryReasoningBuffers[noteID] = ""
-        noteSummaryReasoningFlushTimes[noteID] = CFAbsoluteTimeGetCurrent()
-        if isSelectedNote(noteID) {
-            summaryText = ""
-            summaryReasoningText = ""
-        }
-    }
-
-    /// 流式「思考过程」缓冲：与正文分开累积，0.3s 节流上屏（与录音总结同一口径）。
-    /// 执行令牌校验同正文：取消/重试后仍可能有在途尾块，必须按代次丢弃。
-    private func appendNoteSummaryReasoningToken(
-        _ token: String,
-        noteID: UUID,
-        executionToken: UUID
-    ) {
-        guard summaryRuns[noteID]?.token == executionToken else { return }
-        let buffer = (noteSummaryReasoningBuffers[noteID] ?? "") + token
-        noteSummaryReasoningBuffers[noteID] = buffer
-        guard isSelectedNote(noteID) else { return }
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now - (noteSummaryReasoningFlushTimes[noteID] ?? 0) >= 0.3 else { return }
-        noteSummaryReasoningFlushTimes[noteID] = now
-        summaryReasoningText = restoredNoteSummaryText(buffer, noteID: noteID)
-    }
-
-    /// 按本次执行的脱敏映射还原占位符：每次对完整缓冲全量还原，可正确处理占位符
-    /// 被流式 token 切断的情况（如 "[人名" 与 "1]" 分片到达）；无映射时原样返回
-    private func restoredNoteSummaryText(_ raw: String, noteID: UUID) -> String {
-        guard let mapping = noteSummaryScrubMappings[noteID], !mapping.isEmpty else { return raw }
-        return PIIScrubService.restore(raw, mapping: mapping)
     }
 
     private func isSelectedNote(_ noteID: UUID) -> Bool {
@@ -528,13 +422,12 @@ final class QuickNoteViewModel: EntryTodoEditing {
     /// 正在后台跑的另一笔记不得把它的进行中态与流式内容显示到当前笔记上。
     private func syncSummaryDisplayForSelection() {
         let id = selectedQuickNote?.id
-        isGeneratingSummary = id.map { generatingSummaryIDs.contains($0) } ?? false
+        let stream = id.flatMap { summaryStreams[$0] }
+        isGeneratingSummary = stream != nil
         isExtractingTodos = id.map { extractingTodoIDs.contains($0) } ?? false
-        if let id, generatingSummaryIDs.contains(id) {
-            let restored = restoredNoteSummaryText(noteSummaryBuffers[id] ?? "", noteID: id)
-            summaryText = SummarySources.removingSeekLinks(from: restored)
-            summaryReasoningText = restoredNoteSummaryText(
-                noteSummaryReasoningBuffers[id] ?? "", noteID: id)
+        if let stream {
+            summaryText = stream.displayText
+            summaryReasoningText = stream.displayReasoning
         } else {
             // 思考过程仅生成期间可见：非生成中的笔记不残留上一条目的思考内容
             summaryReasoningText = ""
@@ -574,20 +467,9 @@ final class QuickNoteViewModel: EntryTodoEditing {
     /// 加载已有总结到 summaryText。
     /// 正在生成总结时不覆盖流式内容，改为展示本条目的流式缓冲，避免丢失正在上屏的文本。
     func loadSummary(for note: QuickNote) {
-        let noteID = note.id
-        if generatingSummaryIDs.contains(noteID) {
-            if let buffer = noteSummaryBuffers[noteID] {
-                let restored = restoredNoteSummaryText(buffer, noteID: noteID)
-                summaryText = SummarySources.removingSeekLinks(from: restored)
-            } else {
-                summaryText = note.decryptedSummaryText
-            }
-            summaryReasoningText = restoredNoteSummaryText(
-                noteSummaryReasoningBuffers[noteID] ?? "", noteID: noteID)
-        } else {
-            summaryText = note.decryptedSummaryText
-            summaryReasoningText = ""
-        }
+        let stream = summaryStreams[note.id]
+        summaryText = stream?.displayText ?? note.decryptedSummaryText
+        summaryReasoningText = stream?.displayReasoning ?? ""
     }
 
     /// 更新文字笔记正文（手动重新编辑后保存）。
@@ -779,7 +661,8 @@ final class QuickNoteViewModel: EntryTodoEditing {
             String(localized: "文字笔记"),
             String(localized: "快捷笔记")
         ]
-        guard defaultPrefixes.contains(where: note.title.hasPrefix) else { return }
+        let originalTitle = note.title
+        guard !Task.isCancelled, defaultPrefixes.contains(where: note.title.hasPrefix) else { return }
 
         // 失败时记录真实错误原因（try? 吞错会导致失败零感知无法定位）
         let title: String
@@ -790,11 +673,12 @@ final class QuickNoteViewModel: EntryTodoEditing {
                 experience: experience
             )
         } catch {
+            guard !Task.isCancelled else { return }
             FileSyncService.logWarning(
                 "自动标题生成失败，保留原标题 (\(note.folderName)): \(error.localizedDescription)")
             return
         }
-        guard !title.isEmpty else { return }
+        guard !Task.isCancelled, !title.isEmpty, !note.isDeleted, note.title == originalTitle else { return }
 
         note.title = "\(note.createdAt.formatted(date: .abbreviated, time: .shortened)) \(title)"
         note.saveMetaToFolder()
@@ -827,6 +711,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
                 }
             }
             do {
+                try Task.checkCancellation()
                 let snapshot = try LLMConfigSnapshot(config: llmConfig, outputLanguage: outputLanguage)
                 var sources: [String] = []
                 let text = note.combinedTextForExtraction
@@ -844,6 +729,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
                     config: snapshot,
                     experience: taskExperience
                 )
+                try Task.checkCancellation()
                 guard !title.isEmpty else {
                     self.showErrorMessage(String(localized: "润色标题失败：大模型返回了空内容，请重试。"))
                     return .failed
@@ -857,6 +743,7 @@ final class QuickNoteViewModel: EntryTodoEditing {
                 // 用户取消，静默处理
                 return .cancelled
             } catch {
+                guard !Task.isCancelled else { return .cancelled }
                 self.showErrorMessage(String(localized: "润色标题失败：\(error.localizedDescription)"))
                 return .failed
             }

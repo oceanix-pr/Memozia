@@ -1,5 +1,8 @@
 import Foundation
 import CryptoKit
+#if os(macOS)
+import AppKit
+#endif
 import Testing
 @testable import Memozia
 
@@ -232,3 +235,72 @@ struct ImprovementRegressionTests {
         #expect(try Data(contentsOf: source) == original)
     }
 }
+
+#if os(macOS)
+struct FindReplaceRegressionTests {
+    @Test func equalLengthMiddleEditInvalidatesRanges() async {
+        let padding = String(repeating: "会议", count: 64)
+        let before = padding + "ABC---" + padding
+        let after = padding + "---ABC" + padding
+        let original = FindReplaceMatches(text: before, pattern: "ABC", caseSensitive: true)
+        #expect(original.ranges == [NSRange(location: 128, length: 3)])
+        #expect(!original.isCurrent(text: after, pattern: "ABC", caseSensitive: true))
+        let updated = await FindReplaceMatches.search(text: after, pattern: "ABC", caseSensitive: true)
+        #expect(updated.ranges == [NSRange(location: 131, length: 3)])
+    }
+
+    @Test func offsetsRequireExactEncodingAndQuery() {
+        let original = "🙂é aA"
+        let composed = FindReplaceMatches(text: original, pattern: "a", caseSensitive: false)
+        #expect(composed.ranges == [NSRange(location: 4, length: 1), NSRange(location: 5, length: 1)])
+        #expect(composed.isCurrent(text: original, pattern: "a", caseSensitive: false))
+        #expect(!composed.isCurrent(text: "🙂e\u{301} aA", pattern: "a", caseSensitive: false))
+        // 总长度相同，只有中间的匹配位置变动。Swift 的普通字符串比较会视两者相等。
+        let left = "éx" + "e\u{301}"
+        let right = "e\u{301}xé"
+        #expect(left == right && left.utf16.count == right.utf16.count)
+        let initial = FindReplaceMatches(text: left, pattern: "x", caseSensitive: true)
+        #expect(!initial.isCurrent(text: right, pattern: "x", caseSensitive: true))
+        #expect(initial.ranges.first?.location == 1)
+        #expect(FindReplaceMatches(text: right, pattern: "x", caseSensitive: true).ranges.first?.location == 2)
+        #expect(!composed.isCurrent(text: original, pattern: "a", caseSensitive: true))
+        #expect(!composed.isCurrent(text: original, pattern: "A", caseSensitive: false))
+        #expect(FindReplaceMatches(text: original, pattern: "", caseSensitive: true).ranges.isEmpty)
+        #expect(FindReplaceMatches(text: "aaaaa", pattern: "aa", caseSensitive: true).ranges.count == 2)
+    }
+
+    @MainActor @Test func navigationMovesOnlyTheCurrentHighlightAndRejectsMismatchedEditors() throws {
+        let root = NSView()
+        let anchor = NSView()
+        let other = NSTextView()
+        let editor = NSTextView()
+        other.string = "X"
+        editor.string = "a b a b a"
+        root.addSubview(anchor)
+        root.addSubview(other)
+        root.addSubview(editor)
+        let box = FindReplaceEditor()
+        box.anchorView = anchor
+        let result = FindReplaceMatches(text: editor.string, pattern: "a", caseSensitive: true)
+        let layout = try #require(editor.layoutManager)
+        func color(_ offset: Int) -> NSColor? {
+            layout.temporaryAttribute(.backgroundColor, atCharacterIndex: offset, effectiveRange: nil) as? NSColor
+        }
+        box.show(result, current: 0, highlight: true, select: false)
+        let active = try #require(color(0))
+        let inactive = try #require(color(4))
+        #expect(active != inactive)
+        box.show(result, current: 1, highlight: true, select: true)
+        #expect(editor.selectedRange() == result.ranges[1])
+        #expect(color(0) == inactive)
+        #expect(color(4) == active)
+        #expect(color(8) == inactive)
+        box.clearHighlights()
+        #expect(color(4) == nil)
+        editor.removeFromSuperview()
+        box.show(result, current: 2, highlight: true, select: true)
+        #expect(other.selectedRange().length == 0)
+        #expect(other.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: 0, effectiveRange: nil) == nil)
+    }
+}
+#endif

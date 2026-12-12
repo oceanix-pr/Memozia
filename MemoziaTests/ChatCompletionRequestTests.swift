@@ -316,14 +316,37 @@ struct ChatCompletionRequestTests {
         #expect(result.allSegmentsCompleted)
     }
 
+    @Test func imagePayloadPreservesSmallInputsAndResizesOnlyAboveTheLimit() throws {
+        for (type, format) in [(UTType.jpeg, "jpeg"), (UTType.png, "png")] {
+            let bytes = try Self.image(type: type, width: 2048)
+            let payload = LLMService.downsampleForLLM(imageData: bytes)
+            #expect(payload.data == bytes)
+            #expect(payload.format == format)
+        }
+        let large = try Self.image(type: .png, width: 4096)
+        let resized = LLMService.downsampleForLLM(imageData: large)
+        #expect(resized.format == "jpeg")
+        let source = try #require(CGImageSourceCreateWithData(resized.data as CFData, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(image.width == 2048 && image.height == 1)
+
+        let invalid = Data([0, 1, 2])
+        let fallback = LLMService.downsampleForLLM(imageData: invalid)
+        #expect(fallback.data == invalid && fallback.format == "png")
+    }
+
     private static func jpeg() throws -> Data {
+        try image(type: .jpeg, width: 2)
+    }
+
+    private static func image(type: UTType, width: Int) throws -> Data {
         let context = try #require(CGContext(
-            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            data: nil, width: width, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
         ))
         let image = try #require(context.makeImage())
         let data = NSMutableData()
-        let destination = try #require(CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil))
+        let destination = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
         CGImageDestinationAddImage(destination, image, nil)
         try #require(CGImageDestinationFinalize(destination))
         return data as Data

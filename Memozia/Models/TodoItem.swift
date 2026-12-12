@@ -170,7 +170,7 @@ extension Notification.Name {
 
 extension TodoDocument {
     /// `todoDocumentDidChange` 的 userInfo 键：本次变更的条目文件夹名。
-    /// 带上它，列表可只重算这一个条目，而不必全库逐个 `stat`（见 `TodoCountIndex.reconcileOne`）。
+    /// 列表据此合并连续通知，由 `TodoCountIndex.reconcileChanges` 只重算有变更的条目。
     static let folderNameUserInfoKey = "folderName"
 
     /// 广播待办变更。`folder` 为 nil 时接收方退回全量对账。

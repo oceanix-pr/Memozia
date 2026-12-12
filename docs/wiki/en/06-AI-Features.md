@@ -82,7 +82,7 @@ First use dictionary entries with the literal `#去标识化:类别` marker, lon
 
 ### 5.3 Placeholders and restoration
 
-scrub returns protected text plus a mapping. Restore the full final summary after streaming rather than individual tokens, since placeholders can span tokens. Restore TodoDocument fields after JSON parsing.
+`scrub` returns protected text and a mapping. For recordings and text notes, [SummaryStreamState](../../../Memozia/ViewModels/RecordingViewModelSupport.swift) buffers the summary and reasoning separately. Placeholders can span chunks, so each display update restores the accumulated text. The app restores the final result again before saving. Each request reuses its own `PIIScrubService.Restorer` lookup table until the mapping changes. Callbacks from a cancelled or superseded request cannot update the new buffers. The app restores `TodoDocument` fields after parsing the JSON.
 
 ### 5.4 Call sites
 

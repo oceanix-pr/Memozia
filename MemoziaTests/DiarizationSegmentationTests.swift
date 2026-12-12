@@ -14,6 +14,42 @@ struct DiarizationSegmentationTests {
         DiarizationSegment(start: start, end: end, speaker: speaker)
     }
 
+    @Test("说话人回填与逐段全量比较一致，覆盖并列、嵌套、乱序和时间回退")
+    func speakerAssignmentMatchesExhaustiveSearch() {
+        let service = SpeakerDiarizationService.shared
+        let names = [String(format: String(localized: "说话人 %d"), 2): "A"]
+        var ranges: [(Double, Double)] = [(0, 1), (1, 5), (5, 6), (6, 7), (7, 7), (9, 8), (12, 14), (3, 4)]
+        for i in 0..<240 {
+            let start = Double(i % 87) / 2
+            ranges.append((start, start + Double(i % 11) / 3))
+        }
+        let input = ranges.map {
+            TranscriptionResult(text: "test", startTime: $0.0, endTime: $0.1, speaker: "old")
+        }
+        let turns = [seg(1, 3, 0), seg(3, 5, 1), seg(6, 10, 2), seg(7, 8, 1),
+                     seg(8, 11, 1), seg(12, 13, 1), seg(12, 13, 0)]
+        for segments in [turns, Array(turns.reversed()), turns + [seg(.nan, 4, 1)]] {
+            let analysis = SpeakerAnalysis(segments: segments, recognizedNames: names)
+            let output = service.applySpeakerAnalysis(analysis, to: input)
+            let expected = input.map { item -> String? in
+                var best = 0.0
+                var label: String?
+                for turn in segments {
+                    let overlap = min(item.endTime, turn.end) - max(item.startTime, turn.start)
+                    if overlap > best {
+                        best = overlap
+                        let key = String(format: String(localized: "说话人 %d"), turn.speaker + 1)
+                        label = names[key] ?? key
+                    }
+                }
+                return label
+            }
+            #expect(output.map(\.speaker) == expected)
+            #expect(output.map(\.startTime) == input.map(\.startTime))
+        }
+        #expect(service.applySpeakerAnalysis(.empty, to: input).allSatisfy { $0.speaker == "old" })
+    }
+
     // MARK: - 时长 / 内存估算
 
     @Test("内存估算 = 时长 × 采样率 × 4 字节")

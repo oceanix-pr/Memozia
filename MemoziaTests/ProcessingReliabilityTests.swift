@@ -245,6 +245,124 @@ struct ProcessingReliabilityTests {
         #expect(try AVAudioFile(forReading: second).length == 0)
     }
 
+    @Test("流式正文与思考独立刷新，跨片段还原占位符，重试只清除本次缓冲")
+    func summaryStreamRestoresSplitTokensAndKeepsTail() {
+        let stream = SummaryStreamState(durable: nil)
+        let other = SummaryStreamState(durable: nil)
+        stream.scrubMapping = PIIScrubMapping(pairs: [(token: "[人名1]", original: "小明")])
+        #expect(stream.appendText("邀请[人", now: 10))
+        #expect(stream.appendReasoning("联系[人名", now: 10))
+        #expect(!stream.appendText("名1]", now: 10.05))
+        #expect(!stream.appendReasoning("1]", now: 10.2))
+        #expect(stream.displayText == "邀请小明")
+        #expect(stream.displayReasoning == "联系小明")
+        #expect(other.appendText("[人名1]", now: 10))
+        #expect(stream.appendText("参会", now: 10.2))
+        #expect(stream.appendReasoning("。", now: 10.4))
+
+        stream.reset(throttleFrom: 11)
+        #expect(stream.displayText.isEmpty && stream.displayReasoning.isEmpty)
+        #expect(!stream.appendText("[人名1]", now: 11.01))
+        #expect(stream.displayText == "小明")
+        #expect(other.displayText == "[人名1]")
+        other.scrubMapping = PIIScrubMapping(pairs: [(token: "[人名1]", original: "小李")])
+        #expect(other.displayText == "小李")
+        #expect(stream.displayText == "小明")
+        stream.scrubMapping = PIIScrubMapping(pairs: [(token: "[人名1]", original: "小王")])
+        #expect(stream.displayText == "小王")
+        #expect(other.displayText == "小李")
+    }
+
+    @Test("队列轮询跳过相同快照，在读失败和恢复时各刷新一次",
+          .enabled(if: ProcessInfo.processInfo.environment["MEMOZIA_VERIFY_RECOVERY"] == "1"))
+    func panelRefreshTracksReadFailuresAndRecovery() async throws {
+        let root = try directory()
+        AudioRecording.setRuntimeStorageOverride(root)
+        defer {
+            AudioRecording.setRuntimeStorageOverride(nil)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let file = BackgroundTaskQueue.queueFileURL
+        let entry = BackgroundTaskEntry(kind: .transcription, folderName: "test")
+        var queue = BackgroundTaskQueueData()
+        queue.tasks = [entry]
+        let good = try JSONEncoder().encode(queue)
+        try good.write(to: file, options: .atomic)
+        let first = try #require(await QueuePanelLedger.changes(since: nil))
+        #expect(first.pending.map(\.id) == [entry.id])
+        #expect(await QueuePanelLedger.changes(since: first) == nil)
+        try Data("broken".utf8).write(to: file, options: .atomic)
+        let failed = try #require(await QueuePanelLedger.changes(since: first))
+        #expect(failed.unavailable && failed.pending == first.pending)
+        #expect(await QueuePanelLedger.changes(since: failed) == nil)
+        try good.write(to: file, options: .atomic)
+        #expect(await QueuePanelLedger.changes(since: failed) == first)
+    }
+
+    @Test("前台持有者释放时交还未完成任务，后台仍可按原记录续跑",
+          .enabled(if: ProcessInfo.processInfo.environment["MEMOZIA_VERIFY_RECOVERY"] == "1"))
+    func abandonedForegroundTaskBecomesAvailableToWorker() throws {
+        let root = try directory()
+        AudioRecording.setRuntimeStorageOverride(root)
+        defer {
+            AudioRecording.setRuntimeStorageOverride(nil)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let entry = BackgroundTaskEntry(kind: .summary, folderName: "pending")
+        var record = TaskExecutionOrigin.foreground.register(entry) { Issue.record(Comment(rawValue: $0)) }
+        #expect(record != nil)
+        #expect(ForegroundTaskRecord.activeIDs.contains(entry.id))
+        record = nil
+        #expect(!ForegroundTaskRecord.activeIDs.contains(entry.id))
+        let ready = try BackgroundTaskQueue.peekFirstReadyResult(excluding: ForegroundTaskRecord.activeIDs).get()
+        #expect(ready?.id == entry.id)
+        #expect(ready?.attempt == nil)
+    }
+
+    @Test("排队后立刻取消的总结与标题任务不写历史、不报空内容错误",
+          .enabled(if: ProcessInfo.processInfo.environment["MEMOZIA_VERIFY_RECOVERY"] == "1"
+                   && ProcessInfo.processInfo.environment["MEMOZIA_EPHEMERAL_TEST_ENCRYPTION"] == "1"))
+    func cancelledBeforeStartHasNoSideEffects() async throws {
+        let root = try directory()
+        AudioRecording.setRuntimeStorageOverride(root)
+        defer {
+            AudioRecording.setRuntimeStorageOverride(nil)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let context = ModelContext(StartupModelContainerFactory.makeTransient())
+        let recording = AudioRecording(fileName: "test", fileExtension: "wav", storedFileName: "test.wav",
+                                       folderName: "20260101000001")
+        let note = QuickNote(title: "test", folderName: "20260101000002")
+        recording.summary = try EncryptionService.encrypt("original")
+        note.summaryText = recording.summary
+        context.insert(recording)
+        context.insert(note)
+        try context.save()
+        let recordings = RecordingViewModel(), notes = QuickNoteViewModel()
+        recordings.selectedRecording = recording
+        notes.selectedQuickNote = note
+        let audioTask = recordings.generateSummary(recording: recording, llmConfig: .builtInQwen,
+                                                    context: context, origin: .worker)
+        let noteTask = notes.generateSummary(for: note, llmConfig: .builtInQwen, context: context, origin: .worker)
+        recordings.cancelSummary(recordingID: recording.id)
+        notes.cancelSummary(noteID: note.id)
+        #expect(await audioTask.value == .cancelled)
+        #expect(await noteTask.value == .cancelled)
+        #expect(try SummaryHistory.load(in: recording.folderURL).isEmpty)
+        #expect(try SummaryHistory.load(in: note.folderURL).isEmpty)
+        #expect(!recordings.isSummarizing && !notes.isGeneratingSummary)
+
+        recording.summary = nil
+        let audioTitle = recordings.polishRecordingTitle(recording, llmConfig: .builtInQwen, context: context)
+        let noteTitle = notes.polishNoteTitle(note, llmConfig: .builtInQwen, context: context)
+        recordings.cancelTitle(recordingID: recording.id)
+        notes.cancelTitle(noteID: note.id)
+        #expect(await audioTitle.value == .cancelled)
+        #expect(await noteTitle.value == .cancelled)
+        #expect(!recordings.showError && !notes.showError)
+        #expect(recording.fileName == "test" && note.title == "test")
+    }
+
     @Test func failedEntryStepDoesNotKeepItsWindowOrContextAlive() async throws {
         let container = StartupModelContainerFactory.makeTransient()
         let center = TaskCenter()
