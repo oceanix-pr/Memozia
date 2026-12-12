@@ -3,35 +3,35 @@
     <channel>
         <title>Memozia</title>
         <item>
-            <title>9.9.6</title>
-            <pubDate>Sat, 12 Dec 2026 06:01:50 +0800</pubDate>
-            <sparkle:version>176</sparkle:version>
-            <sparkle:shortVersionString>9.9.6</sparkle:shortVersionString>
+            <title>9.9.7</title>
+            <pubDate>Sat, 12 Dec 2026 08:20:37 +0800</pubDate>
+            <sparkle:version>177</sparkle:version>
+            <sparkle:shortVersionString>9.9.7</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.6 (176)
+            <description sparkle:format="markdown"><![CDATA[# Memozia 9.9.7 (177)
 
-- Start and stop another recording while earlier recordings finish mixing and saving in the background. Each session owns its audio segments, capture report, progress, errors, cancellation and save context.
-- Keep current recording callbacks and warnings intact when older sessions finish. Preserve written segments when stopping overlaps segment rotation.
-- Preserve manual microphone mute across system mute events.
+- Transcript rendering and search share one snapshot of the segments. In the text editor, moving between matches updates only the previous and current highlights. Speaker labels are matched more efficiently on chronological transcripts.
+- Recording and note summaries restore privacy placeholders that span streamed text chunks. Cancelling or retrying a summary keeps late responses out of the new result.
+- The task panel keeps the last known queue when a read fails. Concurrent and cancelled tasks retain their own processing slots until they finish. The recording list also picks up todo-count changes when several entries change in quick succession.
 
-This Apple Silicon preview requires macOS 15 or later. It uses ad hoc signing and Hardened Runtime. Apple has not notarized this build. Sparkle verifies the ZIP with Ed25519. In Memozia 9.7.0 or later, choose **Check for Updates**. For a first installation, unzip the download and copy `Memozia.app` to Applications.
+This Apple Silicon preview requires macOS 15 or later. It uses ad hoc signing and Hardened Runtime and has not been notarized by Apple. Sparkle verifies the ZIP with Ed25519. Choose **Check for Updates** in Memozia 9.7.0 or later. For a first installation, unzip the download and copy Memozia.app to Applications.
 
 ## 中文
 
-- 上一条录音后台混音和保存时，可继续开始、停止下一条录音；各会话独立管理分片、采集报告、进度、错误、取消和保存上下文。
-- 旧任务完成不会清空当前录音的回调和告警；停录与分片轮转重叠时保留已写入的声音。
-- 系统静音状态变化后，保留用户手动设置的麦克风静音。
+- 转写显示和搜索共用同一份分段文本。在编辑器内查找时，跳到下一处匹配只需更新前后两处高亮。按时间排列的长转写也能更快匹配说话人标签。
+- 录音和笔记的流式总结可以还原跨片段的隐私占位符。取消或重试后，旧请求迟到的内容不会混入新总结。
+- 队列读取失败时，任务面板保留上一次读到的记录。并行任务和已取消任务各自占用处理槽位，直到执行结束。多个条目的待办接连变化时，录音列表会更新各自的计数。
 
-本版为 Apple Silicon 未公证预览版，要求 macOS 15 或更高版本，使用临时签名并启用 Hardened Runtime。Sparkle 通过 Ed25519 验证更新包。9.7.0 及以上版本可在应用内检查更新。首次安装请解压 ZIP，将 `Memozia.app` 拷贝到「应用程序」。
+本版为 Apple Silicon 未公证预览版，要求 macOS 15 或更高版本，采用临时签名并启用 Hardened Runtime。Sparkle 使用 Ed25519 验证更新包。Memozia 9.7.0 及以上版本可在应用内检查更新。首次安装请解压 ZIP，将 Memozia.app 拷贝到「应用程序」。
 
 ## Validation / 验证
 
-637 unit tests passed; 21 environment-gated tests were skipped. All five update-feed script tests and the isolated UI launch smoke test passed. Localization checks reported zero errors and zero untranslated source-only strings; 80 stale-key warnings remain. The arm64 Release build, embedded-framework checks, package signature and privacy inspection are verified before upload. Live microphone and screen recording, installed-model inference, and an in-place Sparkle upgrade retaining system permissions are not covered end to end.
+The default unit run passed 636 tests and skipped 20 environment-gated tests. A separate recovery run passed all 15 tests in its suite. The isolated main-window smoke test and five update-feed tests passed. Localization checks found no errors and reported 80 stale keys. Live microphone and screen capture, installed-model inference, and system permission prompts after upgrading were outside this run.
 
-637 项单元测试通过，21 项按环境条件跳过；5 项更新源脚本测试和隔离界面启动冒烟通过。本地化检查无错误、无仅源语言待翻译条目，仍有 80 项过期词条告警。arm64 Release 构建、嵌入框架、更新包签名和隐私检查在上传前核验。端到端检查不覆盖真实麦克风与录屏、已安装模型推理，以及保留系统权限的原地 Sparkle 升级。
+默认单元测试通过 636 项，20 项因运行条件跳过。单独启用恢复场景后，该套件 15 项全部通过。隔离的主窗口启动测试和 5 项更新源测试通过。本地化检查有 80 条过期词条告警、0 个错误。本次未实测真实麦克风与屏幕采集、已安装模型推理和升级后的系统权限弹窗。
 ]]></description>
-            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.6/Memozia-v9.9.6-176-arm64.zip" length="37449961" type="application/octet-stream" sparkle:edSignature="FX41iznzHzNrJcEDGrXfLcsqrDuA0Rd+XEqvN2tQ7Elh5v8xM6/ZR8KicMIpLyxm4eshEYYkCbS88utyFpGqCw=="/>
+            <enclosure url="https://github.com/oceanix-pr/Memozia/releases/download/v9.9.7/Memozia-v9.9.7-177-arm64.zip" length="37473975" type="application/octet-stream" sparkle:edSignature="WGy8d+JaTtxvkvTK8G1y6i7+tocNhRNcbNJjQV1Gyi2oxC6Fjg3noWsvcZ2YEO3qs8uRp/AWq5cioGXCm2G0BQ=="/>
         </item>
     </channel>
 </rss>
