@@ -229,6 +229,15 @@ schemes:
         - name: Prepare Onnxruntime Framework Layout
           settingsTarget: Memozia
           script: '"$SRCROOT/Scripts/fix_onnxruntime_framework.sh"'
+    archive:
+      config: Release
+      postActions:
+        - name: Clean local build outputs and verified release copies
+          settingsTarget: Memozia
+          script: |
+            if [ "${MEMOZIA_KEEP_BUILD:-0}" != 1 ] && [ -n "${ARCHIVE_PATH:-}" ]; then
+              /usr/bin/python3 "$SRCROOT/Scripts/clean_build.py" --after-archive "$ARCHIVE_PATH" || echo "warning: Memozia cleanup incomplete" >&2
+            fi
     test:
       # 隐私政策的措辞断言使用简体中文原文。
       language: zh-Hans

@@ -129,5 +129,23 @@
    <ArchiveAction
       buildConfiguration = "Release"
       revealArchiveInOrganizer = "YES">
+      <PostActions>
+         <ExecutionAction
+            ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
+            <ActionContent
+               title = "Clean local build outputs and verified release copies"
+               scriptText = "if [ &quot;${MEMOZIA_KEEP_BUILD:-0}&quot; != 1 ] &amp;&amp; [ -n &quot;${ARCHIVE_PATH:-}&quot; ]; then&#10;  /usr/bin/python3 &quot;$SRCROOT/Scripts/clean_build.py&quot; --after-archive &quot;$ARCHIVE_PATH&quot; || echo &quot;warning: Memozia cleanup incomplete&quot; &gt;&amp;2&#10;fi&#10;">
+               <EnvironmentBuildable>
+                  <BuildableReference
+                     BuildableIdentifier = "primary"
+                     BlueprintIdentifier = "219422B3843660A856B866D0"
+                     BuildableName = "Memozia.app"
+                     BlueprintName = "Memozia"
+                     ReferencedContainer = "container:Memozia.xcodeproj">
+                  </BuildableReference>
+               </EnvironmentBuildable>
+            </ActionContent>
+         </ExecutionAction>
+      </PostActions>
    </ArchiveAction>
 </Scheme>
