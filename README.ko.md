@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · 한국어 · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a><br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![현재 Memozia 일반 모드의 회의 요약 화면](docs/assets/screenshots/ko/03-summary.png)
+![회의 요약과 주요 결정 사항, 검토할 할 일을 보여 주는 Memozia 일반 모드 화면](docs/assets/screenshots/ko/03-summary.png)
 
 ## 시작하기
 
@@ -22,8 +22,8 @@
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/ko/02-transcript.png"><img src="docs/assets/screenshots/ko/02-transcript.png" alt="현재 화자가 표시된 전사 화면"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/ko/04-action-items.png"><img src="docs/assets/screenshots/ko/04-action-items.png" alt="현재 회의 요약의 할 일 검토 영역"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ko/02-transcript.png"><img src="docs/assets/screenshots/ko/02-transcript.png" alt="발언마다 시간과 화자가 표시된 회의 전사 화면"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ko/04-action-items.png"><img src="docs/assets/screenshots/ko/04-action-items.png" alt="검토할 할 일 세 건과 각 담당자, 미리 알림에 쓰기 버튼"></a></td>
   </tr>
   <tr><td align="center">전사 확인</td><td align="center">할 일 검토</td></tr>
 </table>
@@ -33,14 +33,14 @@
 - **일반 모드:** 간결한 화면에서 녹음, 전사, 요약, 할 일, 스크린샷과 노트를 사용합니다. [라이브러리](docs/assets/screenshots/ko/01-workspace.png)에서 녹음과 노트를 함께 검색할 수 있습니다.
 - **프로 모드:** 사용자 지정 모델, 성문, 사전, 동영상 이해, 화면 녹화, 일괄 작업과 상세 편집을 추가합니다. **설정 → 정보**에서 켤 수 있으며 두 모드의 녹음과 노트는 같습니다.
 - **모델 선택:** 내장 로컬 Qwen3.5-2B, [Ollama·LM Studio](docs/articles/local-meeting-notes.md) 또는 클라우드 서비스를 사용하세요. 프로 모드는 사용자 지정 OpenAI 호환 엔드포인트도 지원합니다.
-- **언어 설정:** 정보 설정에서 인터페이스 언어를, 음성 설정에서 전사와 요약 언어를 선택합니다. 21개 UI 로캘을 지원하며 페이지 위의 링크에서 다른 언어의 소개도 읽을 수 있습니다.
+- **언어 설정:** 설정 → 정보에서 [21개 UI 로캘](docs/PRODUCT_REFERENCE.md#multilingual-support-today) 중 하나를 선택하세요. 전사와 요약에 사용할 언어는 음성 설정에서 선택합니다. 페이지 상단의 링크에서 다른 언어로도 이 소개를 읽을 수 있습니다.
 
 <details>
 <summary>24초 화면 안내</summary>
 
-[![현재 Memozia 화면 안내](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Memozia 라이브러리, 화자별 전사, 회의 요약, 할 일 검토 화면을 차례로 보여 주는 영상](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[MP4 보기 또는 다운로드](docs/assets/demo/memozia-workflow.mp4). 현재 영어 UI 스크린샷으로 만든 무음 슬라이드쇼입니다. 모든 스크린샷은 가상의 회의 데이터를 사용하며 추론 속도를 나타내지 않습니다.
+[MP4 보기 또는 다운로드](docs/assets/demo/memozia-workflow.mp4). 영어 인터페이스를 보여 주는 무음 슬라이드쇼입니다. 모든 스크린샷은 가상의 회의 데이터를 사용해 작업 순서를 보여 줍니다. 재생 시간은 모델의 실제 추론 시간을 나타내지 않습니다.
 
 </details>
 

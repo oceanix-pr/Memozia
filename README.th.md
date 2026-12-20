@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a><br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · ไทย · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![หน้าจอ Memozia ปัจจุบัน: สรุปการประชุมในโหมดปกติ](docs/assets/screenshots/th/03-summary.png)
+![หน้าจอ Memozia ในโหมดปกติที่แสดงสรุปการประชุม ข้อตกลงหลัก และงานที่รอตรวจสอบ](docs/assets/screenshots/th/03-summary.png)
 
 ## เริ่มต้นใช้งาน
 
@@ -22,8 +22,8 @@
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/th/02-transcript.png"><img src="docs/assets/screenshots/th/02-transcript.png" alt="หน้าจอข้อความถอดเสียงปัจจุบันพร้อมชื่อผู้พูด"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/th/04-action-items.png"><img src="docs/assets/screenshots/th/04-action-items.png" alt="ส่วนตรวจสอบงานในหน้าจอปัจจุบัน"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/th/02-transcript.png"><img src="docs/assets/screenshots/th/02-transcript.png" alt="ข้อความถอดเสียงการประชุมพร้อมช่วงเวลาและชื่อผู้พูดในแต่ละช่วง"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/th/04-action-items.png"><img src="docs/assets/screenshots/th/04-action-items.png" alt="งานที่รอตรวจสอบสามรายการพร้อมผู้รับผิดชอบและปุ่มส่งไปยังแอปเตือนความจำ"></a></td>
   </tr>
   <tr><td align="center">ตรวจข้อความถอดเสียง</td><td align="center">ตรวจสอบงาน</td></tr>
 </table>
@@ -33,14 +33,14 @@
 - **โหมดปกติ:** บันทึก ถอดเสียง สรุป งาน ภาพหน้าจอ และโน้ตในหน้าจอที่เรียบง่าย [คลังข้อมูล](docs/assets/screenshots/th/01-workspace.png)รวมไฟล์บันทึกและโน้ตไว้ในรายการที่ค้นหาได้
 - **โหมดโปร:** เพิ่มโมเดลที่กำหนดเอง ลักษณะเสียงผู้พูด พจนานุกรม การวิเคราะห์วิดีโอ บันทึกหน้าจอ การทำงานหลายรายการ และการแก้ไขแบบละเอียด เปิดได้ใน «การตั้งค่า → เกี่ยวกับ» ทั้งสองโหมดใช้ข้อมูลชุดเดียวกัน
 - **เลือกโมเดลได้:** ใช้ Qwen3.5-2B ในแอป เชื่อมต่อ [Ollama หรือ LM Studio](docs/articles/local-meeting-notes.md) หรือกำหนดผู้ให้บริการคลาวด์ โหมดโปรรองรับที่อยู่บริการที่เข้ากันได้กับ OpenAI แบบกำหนดเองด้วย
-- **ภาษา:** เลือกภาษาหน้าจอในส่วนเกี่ยวกับ และภาษาถอดเสียงกับภาษาสรุปในการตั้งค่าเสียง แอปมีภาษาหน้าจอให้เลือก 21 รูปแบบ
+- **ภาษา:** ใน «การตั้งค่า → เกี่ยวกับ» มี[ภาษาหน้าจอให้เลือก 21 รูปแบบ](docs/PRODUCT_REFERENCE.md#multilingual-support-today) ส่วนภาษาถอดเสียงและภาษาสรุปเลือกได้ในการตั้งค่าเสียง
 
 <details>
 <summary>ชมหน้าจอแอปใน 24 วินาที</summary>
 
-[![หน้าจอ Memozia ปัจจุบัน](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![วิดีโอแนะนำ Memozia ตั้งแต่คลังข้อมูล ข้อความถอดเสียงที่ระบุผู้พูด สรุปการประชุม ไปจนถึงการตรวจสอบงาน](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[ดูหรือดาวน์โหลด MP4](docs/assets/demo/memozia-workflow.mp4) เป็นสไลด์โชว์ไม่มีเสียงจากหน้าจอภาษาอังกฤษปัจจุบัน ตัวอย่างทั้งหมดใช้การประชุมงานสมมติและไม่ได้แสดงความเร็วการประมวลผล
+[ดูหรือดาวน์โหลด MP4](docs/assets/demo/memozia-workflow.mp4) สไลด์โชว์แบบไม่มีเสียงนี้แสดงหน้าจอภาษาอังกฤษ ภาพหน้าจอทั้งหมดใช้การประชุมสมมติเพื่อสาธิตขั้นตอนการใช้งาน ระยะเวลาของสไลด์โชว์ไม่ได้แสดงความเร็วในการประมวลผลของโมเดล
 
 </details>
 

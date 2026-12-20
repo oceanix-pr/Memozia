@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · Français<br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![Interface actuelle de Memozia : résumé de réunion en mode normal](docs/assets/screenshots/fr/03-summary.png)
+![Memozia en mode normal avec le résumé de la réunion, les décisions clés et les tâches à vérifier](docs/assets/screenshots/fr/03-summary.png)
 
 ## Premiers pas
 
@@ -22,8 +22,8 @@ Comparez la transcription horodatée, avec identification des intervenants, à l
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/fr/02-transcript.png"><img src="docs/assets/screenshots/fr/02-transcript.png" alt="Interface actuelle de transcription avec intervenants"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/fr/04-action-items.png"><img src="docs/assets/screenshots/fr/04-action-items.png" alt="Zone actuelle de vérification des tâches dans le résumé"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/fr/02-transcript.png"><img src="docs/assets/screenshots/fr/02-transcript.png" alt="Transcription avec des repères temporels et l’indication de l’intervenant pour chaque passage"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/fr/04-action-items.png"><img src="docs/assets/screenshots/fr/04-action-items.png" alt="Trois tâches à vérifier avec leurs responsables et le bouton d’envoi vers Rappels"></a></td>
   </tr>
   <tr><td align="center">Relire la transcription</td><td align="center">Vérifier les tâches</td></tr>
 </table>
@@ -33,14 +33,14 @@ Comparez la transcription horodatée, avec identification des intervenants, à l
 - **Mode normal :** enregistrement, transcription, résumés, tâches, captures et notes dans une interface simplifiée. La [bibliothèque](docs/assets/screenshots/fr/01-workspace.png) réunit enregistrements et notes dans une liste avec recherche.
 - **Mode pro :** modèles personnalisés, empreintes vocales, dictionnaires, analyse vidéo, enregistrement d’écran, opérations groupées et édition détaillée. Activez-le dans **Réglages → À propos**. Les deux modes partagent les mêmes enregistrements et notes.
 - **Choisissez vos modèles :** utilisez le Qwen3.5-2B local intégré, connectez [Ollama ou LM Studio](docs/articles/local-meeting-notes.md), ou configurez un fournisseur cloud. Le mode pro accepte aussi des points de terminaison personnalisés compatibles avec OpenAI.
-- **Langues :** choisissez la langue de l’interface dans À propos, et celles de transcription et de résumé dans les réglages vocaux. L’app propose 21 paramètres régionaux d’interface. Les liens en haut de page donnent accès aux autres versions de cette présentation.
+- **Langues :** choisissez parmi [21 paramètres régionaux pour l’interface](docs/PRODUCT_REFERENCE.md#état-actuel-de-la-prise-en-charge-multilingue) dans Réglages → À propos. Sélectionnez les langues de transcription et de résumé dans les réglages vocaux. Les liens en haut de page donnent accès aux autres versions de cette présentation.
 
 <details>
 <summary>Visite de l’interface en 24 secondes</summary>
 
-[![Visite de l’interface actuelle de Memozia](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Visite de Memozia avec la bibliothèque, la transcription par intervenant, le résumé et la vérification des tâches](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[Voir ou télécharger le MP4](docs/assets/demo/memozia-workflow.mp4). Ce diaporama sans son utilise des captures de l’interface actuelle en anglais. Toutes les captures utilisent une réunion de travail fictive et ne représentent pas la vitesse d’inférence.
+[Voir ou télécharger le MP4](docs/assets/demo/memozia-workflow.mp4). Ce diaporama sans son montre l’interface en anglais. Toutes les captures illustrent les étapes à partir d’une réunion fictive. La durée du diaporama ne reflète pas la vitesse d’inférence du modèle.
 
 </details>
 

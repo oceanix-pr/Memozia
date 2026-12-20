@@ -9,7 +9,7 @@
 
 Halaman ini dalam bahasa Melayu. Tangkapan skrin menunjukkan antara muka bahasa Inggeris; aplikasi belum menyediakan antara muka bahasa Melayu.
 
-![Antara muka Memozia semasa dalam bahasa Inggeris: ringkasan mesyuarat](docs/assets/screenshots/en/03-summary.png)
+![Antara muka Memozia dalam bahasa Inggeris yang memaparkan ringkasan mesyuarat, keputusan utama dan tugasan untuk disemak dalam mod biasa](docs/assets/screenshots/en/03-summary.png)
 
 ## Mula menggunakan
 
@@ -24,8 +24,8 @@ Bandingkan transkrip yang mempunyai cap masa dan label penutur dengan rakaman as
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/en/02-transcript.png"><img src="docs/assets/screenshots/en/02-transcript.png" alt="Transkrip semasa dengan label penutur, dalam antara muka bahasa Inggeris"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/en/04-action-items.png"><img src="docs/assets/screenshots/en/04-action-items.png" alt="Bahagian semakan tugasan semasa, dalam antara muka bahasa Inggeris"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/en/02-transcript.png"><img src="docs/assets/screenshots/en/02-transcript.png" alt="Transkrip dengan cap masa dan label penutur bagi setiap petikan dalam antara muka bahasa Inggeris"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/en/04-action-items.png"><img src="docs/assets/screenshots/en/04-action-items.png" alt="Tiga tugasan untuk disemak, individu yang bertanggungjawab dan butang Write to Reminders dalam antara muka bahasa Inggeris"></a></td>
   </tr>
   <tr><td align="center">Semak transkrip</td><td align="center">Semak tugasan</td></tr>
 </table>
@@ -35,14 +35,14 @@ Bandingkan transkrip yang mempunyai cap masa dan label penutur dengan rakaman as
 - **Mod biasa (Normal mode):** rakaman, transkripsi, ringkasan, tugasan, tangkapan skrin dan nota dalam antara muka ringkas. [Pustaka](docs/assets/screenshots/en/01-workspace.png) menggabungkan rakaman dan nota dalam senarai yang boleh dicari.
 - **Mod Pro:** model tersuai, profil suara, kamus, analisis video, rakaman skrin, operasi berkelompok dan penyuntingan terperinci. Aktifkan dalam **Settings → About**. Kedua-dua mod menggunakan rakaman dan nota yang sama.
 - **Pilihan model:** gunakan Qwen3.5-2B setempat yang terbina dalam, sambungkan [Ollama atau LM Studio](docs/articles/local-meeting-notes.md), atau tetapkan penyedia awan. Mod Pro turut menyokong alamat perkhidmatan tersuai yang serasi dengan OpenAI.
-- **Bahasa:** pilih bahasa antara muka dalam About serta bahasa transkripsi dan ringkasan dalam tetapan pertuturan. Aplikasi menawarkan 21 pilihan bahasa dan variasi wilayah untuk antara muka; bahasa Melayu tersedia untuk halaman penerangan ini.
+- **Bahasa:** dalam Settings → About, terdapat [21 pilihan bahasa dan variasi wilayah untuk antara muka](docs/PRODUCT_REFERENCE.md#multilingual-support-today). Pilih bahasa transkripsi dan ringkasan dalam tetapan pertuturan. Bahasa Melayu tersedia untuk halaman penerangan ini.
 
 <details>
 <summary>Lawatan antara muka selama 24 saat</summary>
 
-[![Lawatan antara muka Memozia semasa](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Lawatan Memozia yang menunjukkan pustaka, transkrip dengan label penutur, ringkasan mesyuarat dan semakan tugasan](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[Tonton atau muat turun MP4](docs/assets/demo/memozia-workflow.mp4). Tayangan slaid tanpa bunyi ini menggunakan tangkapan skrin antara muka bahasa Inggeris semasa. Semua contoh menggunakan mesyuarat kerja rekaan dan tidak menunjukkan kelajuan pemprosesan.
+[Tonton atau muat turun MP4](docs/assets/demo/memozia-workflow.mp4). Tayangan slaid tanpa bunyi ini memaparkan antara muka bahasa Inggeris. Semua tangkapan skrin menggunakan mesyuarat rekaan untuk menunjukkan langkah penggunaan. Tempoh tayangan tidak menggambarkan kelajuan pemprosesan model.
 
 </details>
 

@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · 简体中文 · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a><br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![当前 Memozia 普通模式界面：会议总结](docs/assets/screenshots/zh-Hans/03-summary.png)
+![Memozia 普通模式下的会议总结，包含主要决策和待核对的任务](docs/assets/screenshots/zh-Hans/03-summary.png)
 
 ## 开始使用
 
@@ -22,8 +22,8 @@
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/zh-Hans/02-transcript.png"><img src="docs/assets/screenshots/zh-Hans/02-transcript.png" alt="当前带说话人标注的转写界面"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/zh-Hans/04-action-items.png"><img src="docs/assets/screenshots/zh-Hans/04-action-items.png" alt="当前会议总结中的待办核对区域"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/zh-Hans/02-transcript.png"><img src="docs/assets/screenshots/zh-Hans/02-transcript.png" alt="会议转写按发言分段，每段都标有时间和说话人"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/zh-Hans/04-action-items.png"><img src="docs/assets/screenshots/zh-Hans/04-action-items.png" alt="三项待核对的任务、各自的负责人和「写入提醒事项」按钮"></a></td>
   </tr>
   <tr><td align="center">核对转写</td><td align="center">检查待办</td></tr>
 </table>
@@ -33,14 +33,14 @@
 - **普通模式：** 用精简界面完成录音、转写、总结、待办、截图与笔记。[资料库](docs/assets/screenshots/zh-Hans/01-workspace.png)把录音和笔记放在同一个可搜索列表中。
 - **专业模式：** 提供自定义模型、声纹、词典、视频理解、录屏、批量操作与详细编辑，在「设置 → 关于」开启。两种模式共用录音与笔记。
 - **模型可选：** 可使用内置本地 Qwen3.5-2B，连接 [Ollama 或 LM Studio](docs/articles/local-meeting-notes.md)，或配置云端服务；专业模式还支持自定义 OpenAI 兼容接口。
-- **语言集中设置：** 在「设置 → 关于」选择界面语言，在语音转写设置中选择转写和纪要语言。应用提供 21 个界面语言区域，可通过页首导航查看其他语言的介绍。
+- **语言设置：** 在「设置 → 关于」可以选择界面语言，共有 [21 个选项](docs/PRODUCT_REFERENCE.md#多语言支持现状)。转写和纪要语言可在「语音转写」中设置。页首列出了这份介绍的其他语言版本。
 
 <details>
 <summary>24 秒界面导览</summary>
 
-[![当前 Memozia 界面导览](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Memozia 操作演示，依次展示资料库、带说话人标注的转写、会议总结和待办核对](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[查看或下载 MP4](docs/assets/demo/memozia-workflow.mp4)。无声幻灯片使用当前英语界面截图。所有截图均使用预先准备的虚构会议内容，展示界面与操作顺序，不代表模型推理的实际耗时。
+[查看或下载 MP4](docs/assets/demo/memozia-workflow.mp4)。这段无声导览展示了英文界面。所有截图都用虚构的会议内容演示操作流程。导览时长不代表模型的实际推理耗时。
 
 </details>
 

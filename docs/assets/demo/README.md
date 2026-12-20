@@ -1,6 +1,6 @@
 # Memozia workflow media
 
-- `memozia-workflow.mp4`: 24-second, silent H.264 slideshow of the current English app interface.
+- `memozia-workflow.mp4`: 24-second, silent H.264 slideshow of the English interface in Normal mode.
 - `memozia-workflow.gif`: compact inline version of the same slideshow.
 - Four real macOS windows: workspace, transcript, summary and task review, each shown for six seconds.
 

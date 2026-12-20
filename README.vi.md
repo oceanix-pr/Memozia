@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a><br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · Tiếng Việt · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![Giao diện Memozia hiện tại: tóm tắt cuộc họp ở chế độ thường](docs/assets/screenshots/vi/03-summary.png)
+![Memozia ở chế độ thường hiển thị tóm tắt cuộc họp, các quyết định chính và công việc cần kiểm tra](docs/assets/screenshots/vi/03-summary.png)
 
 ## Bắt đầu sử dụng
 
@@ -22,8 +22,8 @@
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/vi/02-transcript.png"><img src="docs/assets/screenshots/vi/02-transcript.png" alt="Giao diện bản chép lời hiện tại có nhãn người nói"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/vi/04-action-items.png"><img src="docs/assets/screenshots/vi/04-action-items.png" alt="Khu vực kiểm tra công việc trong giao diện hiện tại"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/vi/02-transcript.png"><img src="docs/assets/screenshots/vi/02-transcript.png" alt="Bản chép lời cuộc họp có mốc thời gian và nhãn người nói cho từng lượt phát biểu"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/vi/04-action-items.png"><img src="docs/assets/screenshots/vi/04-action-items.png" alt="Ba công việc cần kiểm tra, người phụ trách từng việc và nút ghi vào Lời nhắc"></a></td>
   </tr>
   <tr><td align="center">Kiểm tra bản chép lời</td><td align="center">Kiểm tra công việc</td></tr>
 </table>
@@ -33,14 +33,14 @@
 - **Chế độ thường:** ghi âm, chép lời, tóm tắt, công việc, chụp màn hình và ghi chú trong giao diện gọn hơn. [Thư viện](docs/assets/screenshots/vi/01-workspace.png) tập hợp bản ghi và ghi chú trong một danh sách có tìm kiếm.
 - **Chế độ chuyên nghiệp:** thêm mô hình tùy chỉnh, hồ sơ giọng nói, từ điển, phân tích video, quay màn hình, thao tác hàng loạt và chỉnh sửa chi tiết. Bật trong **Cài đặt → Giới thiệu**. Hai chế độ dùng chung bản ghi và ghi chú.
 - **Chọn mô hình:** dùng Qwen3.5-2B cục bộ tích hợp, kết nối [Ollama hoặc LM Studio](docs/articles/local-meeting-notes.md), hoặc cấu hình nhà cung cấp đám mây. Chế độ chuyên nghiệp cũng hỗ trợ địa chỉ dịch vụ tùy chỉnh tương thích OpenAI.
-- **Ngôn ngữ:** chọn ngôn ngữ giao diện trong Giới thiệu, và ngôn ngữ chép lời, tóm tắt trong cài đặt giọng nói. Ứng dụng cung cấp 21 lựa chọn ngôn ngữ và biến thể khu vực cho giao diện.
+- **Ngôn ngữ:** vào Cài đặt → Giới thiệu để chọn một trong [21 tùy chọn ngôn ngữ và biến thể khu vực cho giao diện](docs/PRODUCT_REFERENCE.md#multilingual-support-today). Chọn ngôn ngữ chép lời và tóm tắt trong cài đặt giọng nói.
 
 <details>
 <summary>Khám phá giao diện trong 24 giây</summary>
 
-[![Giao diện Memozia hiện tại](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Video giới thiệu thư viện Memozia, bản chép lời có nhãn người nói, tóm tắt cuộc họp và bước kiểm tra công việc](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[Xem hoặc tải MP4](docs/assets/demo/memozia-workflow.mp4). Trình chiếu không có âm thanh này dùng ảnh chụp giao diện tiếng Anh hiện tại. Mọi ví dụ đều là cuộc họp công việc hư cấu, không thể hiện tốc độ xử lý.
+[Xem hoặc tải MP4](docs/assets/demo/memozia-workflow.mp4). Bản trình chiếu không có âm thanh này minh họa giao diện tiếng Anh. Tất cả ảnh chụp màn hình đều dùng một cuộc họp hư cấu để minh họa các bước thao tác. Thời lượng trình chiếu không phản ánh tốc độ xử lý của mô hình.
 
 </details>
 

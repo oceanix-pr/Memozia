@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · Español · <a href="README.fr.md">Français</a><br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![Interfaz actual de Memozia: resumen de reunión en modo normal](docs/assets/screenshots/es/03-summary.png)
+![Memozia en modo normal con el resumen de la reunión, las decisiones clave y las tareas por revisar](docs/assets/screenshots/es/03-summary.png)
 
 ## Primeros pasos
 
@@ -22,8 +22,8 @@ Contrasta la transcripción, con marcas de tiempo y hablantes, con la grabación
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/es/02-transcript.png"><img src="docs/assets/screenshots/es/02-transcript.png" alt="Interfaz actual de transcripción con hablantes"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/es/04-action-items.png"><img src="docs/assets/screenshots/es/04-action-items.png" alt="Área actual de revisión de tareas en el resumen"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/es/02-transcript.png"><img src="docs/assets/screenshots/es/02-transcript.png" alt="Transcripción con marcas de tiempo y una etiqueta de hablante en cada intervención"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/es/04-action-items.png"><img src="docs/assets/screenshots/es/04-action-items.png" alt="Tres tareas pendientes de revisión con sus responsables y el botón para enviarlas a Recordatorios"></a></td>
   </tr>
   <tr><td align="center">Revisar la transcripción</td><td align="center">Comprobar las tareas</td></tr>
 </table>
@@ -33,14 +33,14 @@ Contrasta la transcripción, con marcas de tiempo y hablantes, con la grabación
 - **Modo normal:** grabación, transcripción, resúmenes, tareas, capturas y notas en una interfaz sencilla. La [biblioteca](docs/assets/screenshots/es/01-workspace.png) reúne grabaciones y notas en una lista con búsqueda.
 - **Modo profesional:** añade modelos personalizados, huellas de voz, diccionarios, análisis de vídeo, grabación de pantalla, operaciones por lotes y edición detallada. Actívalo en **Ajustes → Acerca de**. Ambos modos comparten las mismas grabaciones y notas.
 - **Elige tus modelos:** usa el Qwen3.5-2B local integrado, conecta [Ollama o LM Studio](docs/articles/local-meeting-notes.md) o configura un proveedor en la nube. El modo profesional también admite endpoints personalizados compatibles con OpenAI.
-- **Idiomas:** elige el idioma de la interfaz en Acerca de y los de transcripción y resumen en los ajustes de voz. La app ofrece 21 configuraciones regionales de interfaz. Los enlaces de arriba llevan a las demás versiones de esta página.
+- **Idiomas:** elige entre [21 configuraciones regionales de interfaz](docs/PRODUCT_REFERENCE.md#estado-actual-del-soporte-multilingüe) en Ajustes → Acerca de. Selecciona los idiomas de transcripción y resumen en los ajustes de voz. Los enlaces de arriba llevan a las demás versiones de esta página.
 
 <details>
 <summary>Recorrido de 24 segundos por la interfaz</summary>
 
-[![Recorrido por la interfaz actual de Memozia](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Recorrido por la biblioteca de Memozia, la transcripción con hablantes, el resumen y la revisión de tareas](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[Ver o descargar el MP4](docs/assets/demo/memozia-workflow.mp4). Es una presentación sin sonido de capturas de la interfaz actual en inglés. Todas las capturas usan una reunión de trabajo ficticia y no representan la velocidad de inferencia.
+[Ver o descargar el MP4](docs/assets/demo/memozia-workflow.mp4). Esta presentación sin sonido muestra la interfaz en inglés. Todas las capturas usan una reunión de trabajo ficticia para ilustrar el proceso. La duración de la presentación no refleja la velocidad de inferencia del modelo.
 
 </details>
 
@@ -56,7 +56,7 @@ Los permisos se solicitan al usar cada función: micrófono o audio del sistema 
 
 ## Cómo se tratan tus datos
 
-Las grabaciones y notas se guardan localmente de forma predeterminada. La transcripción en la nube sube el audio; un modelo remoto de lenguaje o visión recibe el contenido necesario para la petición. La anonimización de texto local no se aplica al audio, las imágenes ni los fotogramas de vídeo. Las claves de API y cifrado se guardan en el Llavero de macOS. La descarga de modelos y la búsqueda de actualizaciones también usan la red.
+Las grabaciones y notas se guardan localmente de forma predeterminada. La transcripción en la nube sube el audio. Un modelo remoto de lenguaje o visión recibe el contenido necesario para la petición. El enmascaramiento local de datos personales en el texto no se aplica al audio, las imágenes ni los fotogramas de vídeo. Las claves de API y cifrado se guardan en el Llavero de macOS. La descarga de modelos y la búsqueda de actualizaciones también usan la red.
 
 ## Más información y colaboración
 

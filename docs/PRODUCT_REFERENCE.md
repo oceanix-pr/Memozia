@@ -18,11 +18,11 @@ Memozia（闻墨集）是一款支持全流程本地处理的多语言原生 mac
 - **灵活的模型接入**：内置 Qwen3.5-2B 本地处理入口，模型按需下载；也可连接 LM Studio、Ollama 或云端服务，专业模式支持自定义 OpenAI 兼容接口。
 - **视觉笔记**：支持全局截图、标注、OCR、图片笔记，以及基于视频关键帧的画面要点分析。
 - **文件优先存储**：`~/Documents/Memozia/` 中的条目文件夹是权威数据源，SwiftData 用作索引，便于浏览、备份与恢复。
-- **多语言界面**：提供 21 个界面语言区域，可跟随系统语言，也可在「设置 → 关于」切换；转写和纪要语言在语音转写设置中选择。新用户默认进入普通模式，专业模式在「关于」中开启。
+- **多语言界面**：界面语言可跟随系统，也可在「设置 → 关于」的 21 个选项中选择。转写和纪要语言在语音转写设置中选择。新用户默认进入普通模式，专业模式在「关于」中开启。
 
 ### 多语言支持现状
 
-- **界面本地化**：简体中文是源语言，另有 20 种目标语言。文案由 String Catalog 管理；近期新增文案仍需补译，构建前运行 `Scripts/check_l10n.py` 核对缺口。
+- **界面本地化**：应用提供 [21 个界面语言选项](../Memozia/Models/EntryLanguageOptions.swift)。String Catalog 管理简体中文原文和其余 20 个语言版本的译文。构建前可运行 `Scripts/check_l10n.py` 检查缺失的翻译。
 - **语音转写**：Whisper 模式提供自动检测及 21 个显式语言选项，并支持中英混合内容。macOS 系统语音识别会根据所选语言与本机可用的系统语言模型工作，实际可用范围由 macOS 决定。
 - **中文处理**：选择简体或繁体中文会决定转写后的繁简归一方向，随后再应用自定义词典纠正；不会改写既有历史转写。
 - **OCR 语言**：本地 Vision OCR 按“当前转写语言 → 应用界面语言 → 系统首选语言”的顺序选择候选，并自动回退到系统实际支持的识别语言。
@@ -63,7 +63,7 @@ Memozia（聞墨集）是一款支援全流程本機處理的多語言原生 mac
 - **彈性的模型連線**：內建 Qwen3.5-2B 本機處理入口，模型按需下載；也可連接 LM Studio、Ollama 或雲端服務，專業模式支援自訂 OpenAI 相容介面。
 - **視覺筆記**：支援全域截圖、標註、OCR、圖片筆記，以及根據影片關鍵影格產生畫面重點。
 - **檔案優先儲存**：`~/Documents/Memozia/` 中的項目資料夾是權威資料來源，SwiftData 作為索引，方便瀏覽、備份與復原。
-- **多語言介面**：提供 21 個介面語言區域，可跟隨系統語言，也可在「設定 → 關於」切換；轉錄與摘要語言在語音設定中選擇。新使用者預設進入普通模式，專業模式在「關於」中啟用。
+- **多語言介面**：介面語言可跟隨系統，也可在「設定 → 關於」的 21 個選項中選擇。轉錄與摘要語言在語音設定中選擇。新使用者預設進入普通模式，專業模式在「關於」中啟用。
 
 ### 設計致謝
 
@@ -71,7 +71,7 @@ Memozia（聞墨集）是一款支援全流程本機處理的多語言原生 mac
 
 ### 多語言支援現況
 
-- **介面本地化**：簡體中文是來源語言，另有 20 種目標語言。文案由 String Catalog 管理；近期新增文案仍須補譯，建置前執行 `Scripts/check_l10n.py` 核對缺口。
+- **介面本地化**：應用程式提供 [21 個介面語言選項](../Memozia/Models/EntryLanguageOptions.swift)。String Catalog 管理簡體中文原文與其餘 20 個語言版本的譯文。建置前可執行 `Scripts/check_l10n.py` 檢查缺漏的翻譯。
 - **語音轉錄**：Whisper 模式提供自動偵測及 21 個明確語言選項，並支援中英混合內容。macOS 系統語音辨識會依所選語言與本機可用的系統語言模型運作，實際可用範圍由 macOS 決定。
 - **中文處理**：選擇簡體或繁體中文會決定轉錄後的繁簡正規化方向，之後再套用自訂詞典校正；不會回溯修改既有轉錄。
 - **OCR 語言**：本機 Vision OCR 依「目前轉錄語言 → App 介面語言 → 系統偏好語言」選擇候選，並自動回退至系統實際支援的辨識語言。
@@ -116,7 +116,7 @@ The project supports macOS 15 and later only. It does not include an iOS app or 
 
 ### Multilingual Support Today
 
-- **Interface localization**: Simplified Chinese is the source language, with 20 target locales. String Catalog manages user-facing copy; some recently added strings still need translation. Run `Scripts/check_l10n.py` before distribution.
+- **Interface localization**: The [21 interface locales](../Memozia/Models/EntryLanguageOptions.swift) include Simplified Chinese, the source language, and 20 target locales. String Catalog manages user-facing text. Run `Scripts/check_l10n.py` to check for missing translations before distribution.
 - **Speech transcription**: Whisper modes provide automatic detection plus 21 explicit language choices and support mixed Chinese-English content. macOS system transcription uses the selected language and locally available system language models, so actual availability depends on macOS.
 - **Chinese normalization**: Selecting Simplified or Traditional Chinese controls post-transcription script normalization before custom dictionary correction. Existing transcripts are not rewritten retroactively.
 - **OCR languages**: On-device Vision OCR selects candidates in the order “recording language → app language → system preferences” and falls back to languages actually supported by the system.
@@ -161,7 +161,7 @@ El proyecto solo es compatible con macOS 15 o posterior. No incluye una aplicaci
 
 ### Estado actual del soporte multilingüe
 
-- **Localización de la interfaz**: el chino simplificado es el idioma de origen y hay 20 configuraciones regionales de destino. String Catalog gestiona los textos visibles; algunas cadenas recientes aún necesitan traducción. Ejecuta `Scripts/check_l10n.py` antes de distribuir la aplicación.
+- **Localización de la interfaz**: la aplicación ofrece [21 opciones de idioma y región](../Memozia/Models/EntryLanguageOptions.swift). String Catalog gestiona los textos originales en chino simplificado y las traducciones para las otras 20 opciones. Ejecuta `Scripts/check_l10n.py` para detectar traducciones pendientes antes de distribuir la aplicación.
 - **Transcripción de voz**: los modos Whisper ofrecen detección automática y 21 opciones de idioma explícitas, además de admitir contenido mixto en chino e inglés. La transcripción del sistema macOS utiliza el idioma elegido y los modelos instalados localmente, por lo que la disponibilidad real depende de macOS.
 - **Normalización del chino**: elegir chino simplificado o tradicional determina la conversión posterior a la transcripción antes de aplicar las correcciones del diccionario personalizado. Las transcripciones existentes no se modifican de forma retroactiva.
 - **Idiomas de OCR**: Vision OCR selecciona los candidatos en el orden «idioma de la grabación → idioma de la aplicación → preferencias del sistema» y recurre a los idiomas que el sistema admite realmente.
@@ -171,7 +171,7 @@ El proyecto solo es compatible con macOS 15 o posterior. No incluye una aplicaci
 
 - Las grabaciones, transcripciones, resúmenes, capturas y modelos se guardan localmente de forma predeterminada. Los artefactos de texto, como transcripciones, resúmenes y tareas, utilizan las rutas de persistencia cifrada de la aplicación.
 - La transcripción de voz en la nube sube el audio. Un LLM remoto o un modelo multimodal recibe el texto, las imágenes o los fotogramas clave necesarios para la solicitud elegida.
-- Las solicitudes de texto en la nube pueden aplicar anonimización local de datos personales y restaurar después el resultado. Esta protección de texto no se aplica a imágenes ni a fotogramas de vídeo.
+- En las solicitudes de texto en la nube, la aplicación puede ocultar datos personales localmente y restaurarlos en la respuesta. Esta protección se limita al texto y no se aplica al audio, las imágenes ni los fotogramas de vídeo.
 - Las claves de API y de cifrado se guardan en el Llavero de macOS, no en preferencias comunes ni en archivos del proyecto.
 - No publiques contenido de reuniones, claves de API, informes de fallos originales ni otros datos sensibles en incidencias públicas. Comunica los problemas de seguridad de forma privada según la [política de seguridad](../SECURITY.md).
 
@@ -206,7 +206,7 @@ Le projet prend uniquement en charge macOS 15 ou version ultérieure. Il ne comp
 
 ### État actuel de la prise en charge multilingue
 
-- **Localisation de l’interface** : le chinois simplifié est la langue source et 20 paramètres régionaux cibles sont prévus. String Catalog gère les textes visibles ; certaines chaînes récentes restent à traduire. Exécutez `Scripts/check_l10n.py` avant toute distribution.
+- **Localisation de l’interface** : l’application propose [21 options de langue et de région](../Memozia/Models/EntryLanguageOptions.swift). String Catalog regroupe les textes d’origine en chinois simplifié et leurs traductions pour les 20 autres options. Exécutez `Scripts/check_l10n.py` pour repérer les traductions manquantes avant toute distribution.
 - **Transcription vocale** : les modes Whisper proposent la détection automatique et 21 choix de langue explicites, tout en prenant en charge les contenus mêlant chinois et anglais. La transcription système de macOS utilise la langue choisie et les modèles linguistiques disponibles localement ; sa disponibilité réelle dépend donc de macOS.
 - **Normalisation du chinois** : le choix du chinois simplifié ou traditionnel détermine la conversion appliquée après la transcription, avant les corrections du dictionnaire personnalisé. Les transcriptions existantes ne sont pas réécrites rétroactivement.
 - **Langues de l’OCR** : Vision OCR sélectionne les langues candidates dans l’ordre « langue de l’enregistrement → langue de l’application → préférences système », puis se rabat sur les langues réellement prises en charge par le système.

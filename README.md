@@ -7,7 +7,7 @@
 <p align="center" dir="ltr">English · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a><br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![Current Memozia interface: meeting summary in Normal mode](docs/assets/screenshots/en/03-summary.png)
+![Memozia in Normal mode showing a meeting summary, key decisions, and tasks for review](docs/assets/screenshots/en/03-summary.png)
 
 ## Get started
 
@@ -22,8 +22,8 @@ Review timestamped, speaker-labelled text alongside its recording. Read the summ
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/en/02-transcript.png"><img src="docs/assets/screenshots/en/02-transcript.png" alt="Current speaker-labelled transcript"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/en/04-action-items.png"><img src="docs/assets/screenshots/en/04-action-items.png" alt="Current task review area in the meeting summary"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/en/02-transcript.png"><img src="docs/assets/screenshots/en/02-transcript.png" alt="Meeting transcript with timestamps and a speaker label for each segment"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/en/04-action-items.png"><img src="docs/assets/screenshots/en/04-action-items.png" alt="Three tasks marked for review, their owners, and the Write to Reminders button"></a></td>
   </tr>
   <tr><td align="center">Transcript</td><td align="center">Tasks to review</td></tr>
 </table>
@@ -33,14 +33,14 @@ Review timestamped, speaker-labelled text alongside its recording. Read the summ
 - **Normal mode** keeps recording, transcription, summaries, tasks, screenshots, and notes in a simpler interface. The [workspace](docs/assets/screenshots/en/01-workspace.png) brings recordings and notes into the same searchable list.
 - **Pro mode** adds custom speech and language models, voiceprints, dictionaries, video understanding, screen recording, batch operations, and detailed editing. Enable it in **Settings → About**. Both modes share the same recordings and notes.
 - **Your choice of models.** Use the built-in local Qwen3.5-2B model, connect [Ollama or LM Studio](docs/articles/local-meeting-notes.md), or configure a cloud provider. Pro mode also supports custom OpenAI-compatible endpoints.
-- **Languages in one place.** Choose the interface language in Settings → About, and set transcription and summary languages in the speech settings. The app includes 21 interface locales. Use the links above to read other language editions.
+- **Language settings.** Choose from [21 interface locales](docs/PRODUCT_REFERENCE.md#multilingual-support-today) in Settings → About. Set the transcription and summary languages in the speech settings. Use the links above to read this page in other languages.
 
 <details>
 <summary>24-second interface tour</summary>
 
-[![Tour of the current Memozia interface](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Memozia workflow showing the workspace, speaker-labelled transcript, meeting summary, and task review](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[Watch or download the MP4](docs/assets/demo/memozia-workflow.mp4). The silent slideshow uses current English app screenshots. All screenshot sets use prepared fictional meeting content; they illustrate the interface and do not measure inference speed.
+[Watch or download the MP4](docs/assets/demo/memozia-workflow.mp4). This silent tour shows the English interface. All screenshots use a fictional meeting to illustrate the workflow. Slide timing does not reflect model inference speed.
 
 </details>
 

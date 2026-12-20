@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a><br>
   Русский · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![Текущий интерфейс Memozia: резюме встречи в обычном режиме](docs/assets/screenshots/ru/03-summary.png)
+![Обычный режим Memozia с резюме встречи, ключевыми решениями и задачами для проверки](docs/assets/screenshots/ru/03-summary.png)
 
 ## Начало работы
 
@@ -22,8 +22,8 @@
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/ru/02-transcript.png"><img src="docs/assets/screenshots/ru/02-transcript.png" alt="Текущий экран расшифровки с обозначениями участников"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/ru/04-action-items.png"><img src="docs/assets/screenshots/ru/04-action-items.png" alt="Текущий экран проверки задач"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ru/02-transcript.png"><img src="docs/assets/screenshots/ru/02-transcript.png" alt="Расшифровка встречи с временными метками и указанием говорящего для каждой реплики"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ru/04-action-items.png"><img src="docs/assets/screenshots/ru/04-action-items.png" alt="Три задачи для проверки, их исполнители и кнопка отправки в «Напоминания»"></a></td>
   </tr>
   <tr><td align="center">Расшифровка</td><td align="center">Проверка задач</td></tr>
 </table>
@@ -33,14 +33,14 @@
 - **Обычный режим:** запись, расшифровка, резюме, задачи, снимки экрана и заметки в упрощённом интерфейсе. В [библиотеке](docs/assets/screenshots/ru/01-workspace.png) записи и заметки объединены в список с поиском.
 - **Профессиональный режим:** собственные модели, голосовые профили, словари, анализ видео, запись экрана, групповые операции и подробное редактирование. Включается в разделе «Настройки → Об приложении». Оба режима используют одни и те же записи и заметки.
 - **Выбор моделей:** встроенная локальная Qwen3.5-2B, [Ollama или LM Studio](docs/articles/local-meeting-notes.md), облачные провайдеры. Профессиональный режим также поддерживает собственные OpenAI-совместимые адреса сервисов.
-- **Языки:** язык интерфейса выбирается в разделе «Об приложении», языки расшифровки и резюме — в настройках речи. Приложение поддерживает 21 языковой вариант интерфейса.
+- **Языки:** в разделе «Настройки → Об приложении» доступен [21 языковой вариант интерфейса](docs/PRODUCT_REFERENCE.md#multilingual-support-today). Языки расшифровки и резюме выбираются в настройках речи.
 
 <details>
 <summary>Обзор интерфейса за 24 секунды</summary>
 
-[![Обзор текущего интерфейса Memozia](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Обзор Memozia от библиотеки и расшифровки с указанием участников до резюме встречи и проверки задач](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[Смотреть или скачать MP4](docs/assets/demo/memozia-workflow.mp4). Это слайд-шоу без звука со снимками текущего английского интерфейса. Во всех примерах используется вымышленная рабочая встреча; они не показывают скорость обработки.
+[Смотреть или скачать MP4](docs/assets/demo/memozia-workflow.mp4). Слайд-шоу без звука показывает английский интерфейс. На всех снимках экрана этапы работы показаны на примере вымышленной встречи. Длительность показа не отражает скорость работы модели.
 
 </details>
 

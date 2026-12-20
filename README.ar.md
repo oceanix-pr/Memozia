@@ -9,7 +9,7 @@
 
 <div dir="rtl">
 
-![واجهة Memozia الحالية: ملخص الاجتماع في الوضع العادي](docs/assets/screenshots/ar/03-summary.png)
+![ملخص الاجتماع والقرارات الرئيسية والمهام التي تنتظر المراجعة في الوضع العادي لتطبيق Memozia](docs/assets/screenshots/ar/03-summary.png)
 
 ## البدء
 
@@ -24,8 +24,8 @@
 
 <table dir="rtl">
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/ar/02-transcript.png"><img src="docs/assets/screenshots/ar/02-transcript.png" alt="واجهة النص الحالية مع تسميات المتحدثين"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/ar/04-action-items.png"><img src="docs/assets/screenshots/ar/04-action-items.png" alt="واجهة مراجعة المهام الحالية"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ar/02-transcript.png"><img src="docs/assets/screenshots/ar/02-transcript.png" alt="نص الاجتماع مع توقيت كل مداخلة وتسمية المتحدث"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ar/04-action-items.png"><img src="docs/assets/screenshots/ar/04-action-items.png" alt="ثلاث مهام تنتظر المراجعة مع المسؤول عن كل منها وزر الكتابة إلى التذكيرات"></a></td>
   </tr>
   <tr><td align="center">مراجعة النص</td><td align="center">التحقق من المهام</td></tr>
 </table>
@@ -35,14 +35,14 @@
 - **الوضع العادي:** تسجيل وتفريغ وملخصات ومهام ولقطات شاشة وملاحظات في واجهة مبسّطة. تجمع [المكتبة](docs/assets/screenshots/ar/01-workspace.png) التسجيلات والملاحظات في قائمة قابلة للبحث.
 - **الوضع الاحترافي:** نماذج مخصصة، وبصمات صوتية، وقواميس، وتحليل الفيديو، وتسجيل الشاشة، وعمليات جماعية، وتحرير تفصيلي. فعّله من «الإعدادات ← حول». يشترك الوضعان في التسجيلات والملاحظات نفسها.
 - **اختيار النماذج:** استخدم Qwen3.5-2B المحلي المدمج، أو اتصل بـ [Ollama أو LM Studio](docs/articles/local-meeting-notes.md)، أو أعدّ مزوّدًا سحابيًا. يدعم الوضع الاحترافي أيضًا عناوين خدمات مخصصة متوافقة مع OpenAI.
-- **اللغات:** اختر لغة الواجهة من قسم «حول»، ولغتَي النص والملخص من إعدادات الكلام. يوفّر التطبيق 21 إعدادًا لغويًا للواجهة.
+- **اللغات:** اختر من بين [21 إعدادًا لغويًا للواجهة](docs/PRODUCT_REFERENCE.md#multilingual-support-today) في «الإعدادات ← حول». حدّد لغتَي التفريغ والملخص في إعدادات الكلام.
 
 <details>
 <summary>جولة في الواجهة خلال 24 ثانية</summary>
 
-[![جولة في واجهة Memozia الحالية](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![جولة في Memozia تعرض المكتبة ونص الاجتماع مع تسميات المتحدثين ثم الملخص ومراجعة المهام](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[شاهد ملف MP4 أو نزّله](docs/assets/demo/memozia-workflow.mp4). عرض شرائح صامت للواجهة الإنجليزية الحالية. تستخدم جميع الأمثلة اجتماع عمل خياليًا، ولا تمثل سرعة المعالجة.
+[شاهد ملف MP4 أو نزّله](docs/assets/demo/memozia-workflow.mp4). يعرض هذا الفيديو الصامت لقطات للواجهة الإنجليزية. توضّح جميع اللقطات خطوات العمل باستخدام اجتماع خيالي. لا تعكس مدة العرض سرعة معالجة النموذج.
 
 </details>
 

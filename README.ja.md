@@ -7,7 +7,7 @@
 <p align="center" dir="ltr"><a href="README.md">English</a> · <a href="README.zh-CN.md">简体中文</a> · 日本語 · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a><br>
   <a href="README.ru.md">Русский</a> · <a href="README.ar.md">العربية</a> · <a href="README.th.md">ไทย</a> · <a href="README.ms.md">Bahasa Melayu</a> · <a href="README.vi.md">Tiếng Việt</a> · <a href="docs/PRODUCT_REFERENCE.md#繁體中文">繁體中文</a></p>
 
-![現在の Memozia：通常モードの会議要約](docs/assets/screenshots/ja/03-summary.png)
+![Memozia の通常モードで会議の要約、決定事項、確認待ちのタスクを表示した画面](docs/assets/screenshots/ja/03-summary.png)
 
 ## 使い始める
 
@@ -22,8 +22,8 @@
 
 <table>
   <tr>
-    <td width="50%"><a href="docs/assets/screenshots/ja/02-transcript.png"><img src="docs/assets/screenshots/ja/02-transcript.png" alt="現在の話者付き文字起こし画面"></a></td>
-    <td width="50%"><a href="docs/assets/screenshots/ja/04-action-items.png"><img src="docs/assets/screenshots/ja/04-action-items.png" alt="現在の会議要約内のタスク確認欄"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ja/02-transcript.png"><img src="docs/assets/screenshots/ja/02-transcript.png" alt="発言ごとに時刻と話者を表示した文字起こし画面"></a></td>
+    <td width="50%"><a href="docs/assets/screenshots/ja/04-action-items.png"><img src="docs/assets/screenshots/ja/04-action-items.png" alt="確認待ちのタスク 3 件と各担当者、リマインダーに書き込むボタン"></a></td>
   </tr>
   <tr><td align="center">文字起こしの確認</td><td align="center">タスクの確認</td></tr>
 </table>
@@ -33,14 +33,14 @@
 - **通常モード：** 録音、文字起こし、要約、タスク、スクリーンショット、ノートをシンプルな画面で扱えます。[ライブラリ](docs/assets/screenshots/ja/01-workspace.png)では録音とノートをまとめて検索できます。
 - **プロモード：** モデルのカスタマイズ、声紋、辞書、動画理解、画面収録、一括操作、詳細な編集を追加。「設定 → このアプリについて」で有効にできます。録音とノートは両モードで共通です。
 - **モデルを選択：** 内蔵のローカル Qwen3.5-2B、[Ollama・LM Studio](docs/articles/local-meeting-notes.md)、クラウドサービスを利用できます。プロモードは独自の OpenAI 互換接続先にも対応します。
-- **言語設定：** UI の言語はアプリ情報の設定、文字起こしと要約の言語は音声設定で選択。21 の UI ロケールに対応し、ページ上部から他の言語の紹介も読めます。
+- **言語設定：**「設定 → このアプリについて」で [21 種類の UI ロケール](docs/PRODUCT_REFERENCE.md#multilingual-support-today)から選べます。文字起こしと要約の言語は音声設定で選択します。ページ上部のリンクから他の言語の紹介も読めます。
 
 <details>
 <summary>24 秒の画面ガイド</summary>
 
-[![現在の Memozia の画面ガイド](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
+[![Memozia のライブラリ、話者付きの文字起こし、会議の要約、タスクの確認を順に紹介する動画](docs/assets/demo/memozia-workflow.gif)](docs/assets/demo/memozia-workflow.mp4)
 
-[MP4 を見る・ダウンロードする](docs/assets/demo/memozia-workflow.mp4)。現在の英語 UI のスクリーンショットを使った無音のスライドショーです。すべての画像は架空の会議データを使用しており、推論速度を示すものではありません。
+[MP4 を見る・ダウンロードする](docs/assets/demo/memozia-workflow.mp4)。英語の画面を使った無音のスライドショーです。すべての画像で架空の会議データを使い、操作の流れを紹介しています。再生時間はモデルの推論時間を示すものではありません。
 
 </details>
 
